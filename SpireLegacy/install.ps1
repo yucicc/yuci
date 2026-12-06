@@ -9,6 +9,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# 让编译工具输出的中文正常显示（不设置的话会变成乱码）
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+$env:DOTNET_NOLOGO = "1"
 $ModId = "SpireLegacy"
 $AppId = "2868840"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

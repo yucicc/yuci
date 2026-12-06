@@ -19,7 +19,8 @@ internal static class CombatWatcher
             _wired = cm;
             cm.CombatSetUp += OnCombatSetUp;
             cm.TurnStarted += OnTurnStarted;
-            cm.CombatEnded += OnCombatEnded;
+            // 战斗结束事件传的是“战斗房间”（不是战斗状态），这里不需要它，用 _ 忽略即可。
+            cm.CombatEnded += _ => _freshCombat = false;
             ModEntry.Log.Info("Combat events wired");
         }
         catch (Exception e)
@@ -29,8 +30,6 @@ internal static class CombatWatcher
     }
 
     private static void OnCombatSetUp(CombatState state) => _freshCombat = true;
-
-    private static void OnCombatEnded(CombatState state) => _freshCombat = false;
 
     private static void OnTurnStarted(CombatState state)
     {

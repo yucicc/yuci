@@ -137,6 +137,8 @@ namespace MegaCrit.Sts2.Core.Rooms
 {
     public abstract class AbstractRoom { }
 
+    public class CombatRoom : AbstractRoom { }
+
     public enum RoomType { Unassigned, Monster, Elite, Boss, Treasure, Shop, Event, RestSite, Map }
 }
 
@@ -199,6 +201,8 @@ namespace MegaCrit.Sts2.Core.Hooks
 
 namespace MegaCrit.Sts2.Core.Combat
 {
+    using MegaCrit.Sts2.Core.Rooms;
+
     public enum CombatSide { None, Player, Enemy }
 
     public class CombatState
@@ -214,7 +218,7 @@ namespace MegaCrit.Sts2.Core.Combat
         public Task SetUpCombat(CombatState state) => throw null!;
         public event Action<CombatState>? CombatSetUp;
         public event Action<CombatState>? TurnStarted;
-        public event Action<CombatState>? CombatEnded;
+        public event Action<CombatRoom>? CombatEnded;
     }
 }
 
