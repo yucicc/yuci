@@ -1,5 +1,9 @@
 # yuci
 
+## 尖塔传承：杀戮尖塔2 局外养成 MOD
+
+每局结算「余烬」，在主菜单「传承」里学永久天赋。安装方法、玩法和测试清单见 [SpireLegacy/README.md](SpireLegacy/README.md)。
+
 ## token-meter：Token 用量监测插件
 
 一个给 Claude Code 用的小插件，帮你随时看到 token 花了多少。

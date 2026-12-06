@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    尖塔传承（SpireLegacy）MOD 工程文件。
+    编译时引用的是你电脑上游戏自带的 DLL（不会上传、不会打包进 MOD）。
+    一般不用手动改这个文件：一键安装脚本会自动找到游戏目录并传进来。
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>SpireLegacy</AssemblyName>
+    <RootNamespace>SpireLegacy</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>$(NoWarn);MSB3270;CS1591;CS4014</NoWarn>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <!-- 游戏目录：安装脚本会用 -p:Sts2Path=... 传进来；这里只是默认值 -->
+  <PropertyGroup>
+    <Sts2Path Condition="'$(Sts2Path)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</Sts2Path>
+    <Sts2DataDir Condition="'$(Sts2DataDir)' == ''">$(Sts2Path)\data_sts2_windows_x86_64</Sts2DataDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="bin/**;obj/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="sts2">
+      <HintPath>$(Sts2DataDir)\sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(Sts2DataDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GodotSharp">
+      <HintPath>$(Sts2DataDir)\GodotSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- 这两个只有在游戏目录里存在时才引用（编译器偶尔需要它们来理解游戏的类型） -->
+  <ItemGroup Condition="Exists('$(Sts2DataDir)\SmartFormat.dll')">
+    <Reference Include="SmartFormat">
+      <HintPath>$(Sts2DataDir)\SmartFormat.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(Sts2DataDir)\Steamworks.NET.dll')">
+    <Reference Include="Steamworks.NET">
+      <HintPath>$(Sts2DataDir)\Steamworks.NET.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckGameDlls" BeforeTargets="ResolveAssemblyReferences" Condition="'$(SkipGameCheck)' != 'true'">
+    <Error Condition="!Exists('$(Sts2DataDir)\sts2.dll')"
+           Text="找不到游戏文件 sts2.dll。请确认游戏目录：$(Sts2Path)（可以用 -p:Sts2Path=游戏目录 指定）" />
+  </Target>
+
+</Project>
