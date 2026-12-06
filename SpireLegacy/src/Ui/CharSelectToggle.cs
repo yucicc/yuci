@@ -1,6 +1,6 @@
 namespace SpireLegacy;
 
-/// <summary>选角界面右上角的「传承效果 开/关」按钮。</summary>
+/// <summary>选角界面右上角的「尖塔传承」开关：点一下切换本局开/关。</summary>
 internal static class CharSelectToggle
 {
     private const string NodeName = "SpireLegacyToggle";
@@ -13,38 +13,104 @@ internal static class CharSelectToggle
             return;
         }
 
-        var btn = host.GetNodeOrNull<Button>(NodeName);
-        if (btn == null)
+        var existing = host.GetNodeOrNull<Control>(NodeName);
+        if (existing != null)
         {
-            btn = new Button { Name = NodeName, Theme = LgUi.MakeTheme(), FocusMode = Control.FocusModeEnum.None, ZIndex = 50 };
-            btn.AnchorLeft = 1;
-            btn.AnchorRight = 1;
-            btn.OffsetLeft = -560;
-            btn.OffsetRight = -40;
-            btn.OffsetTop = 36;
-            btn.OffsetBottom = 96;
-            btn.GrowHorizontal = Control.GrowDirection.Begin;
-            btn.AddThemeFontSizeOverride("font_size", 22);
-            var b = btn;
-            btn.Pressed += () => ModEntry.Safe("legacy toggle", () =>
+            Refresh(existing);
+            return;
+        }
+
+        var panel = new PanelContainer
+        {
+            Name = NodeName,
+            Theme = LgUi.MakeTheme(),
+            ZIndex = 50,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+        };
+        panel.AnchorLeft = 1;
+        panel.AnchorRight = 1;
+        panel.OffsetLeft = -480;
+        panel.OffsetRight = -36;
+        panel.OffsetTop = 30;
+        panel.GrowHorizontal = Control.GrowDirection.Begin;
+        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.05f, 0.05f, 0.065f, 0.94f), Pal.Bronze, 16));
+        LgUi.Ornament(panel, Pal.Gold, 6);
+
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 14);
+        panel.AddChild(row);
+        var flame = Glyphs.Icon("flame", 46, Pal.Ember);
+        flame.Name = "Flame";
+        flame.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        row.AddChild(flame);
+
+        var col = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        col.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        col.AddThemeConstantOverride("separation", 0);
+        col.AddChild(LgUi.Txt("尖塔传承", 25, Pal.Gold, true));
+        var state = LgUi.Txt("", 19, Pal.Cream);
+        state.Name = "State";
+        col.AddChild(state);
+        row.AddChild(col);
+
+        var sw = new Control
+        {
+            Name = "Switch",
+            CustomMinimumSize = new Vector2(86, 40),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        sw.Draw += () => DrawSwitch(sw, LegacyStore.Data.EnabledForNextRun);
+        row.AddChild(sw);
+
+        panel.GuiInput += e =>
+        {
+            if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
+            ModEntry.Safe("legacy toggle", () =>
             {
                 LegacyStore.Data.EnabledForNextRun = !LegacyStore.Data.EnabledForNextRun;
                 LegacyStore.Save();
-                Refresh(b);
+                Refresh(panel);
+                LgUi.Pop(panel, 1.04f, 0.06);
+                LgUi.Delay(0.08, () =>
+                {
+                    if (GodotObject.IsInstanceValid(panel)) LgUi.Pop(panel, 1f, 0.1);
+                });
             });
-            host.AddChild(btn);
-        }
-
-        Refresh(btn);
+        };
+        panel.MouseEntered += () => LgUi.Pop(panel, 1.02f);
+        panel.MouseExited += () => LgUi.Pop(panel, 1f);
+        host.AddChild(panel);
+        Refresh(panel);
     }
 
-    private static void Refresh(Button b)
+    private static void Refresh(Control panel)
     {
         var on = LegacyStore.Data.EnabledForNextRun;
-        b.Text = on ? "传承效果：开（点击关闭）" : "传承效果：关 · 本局余烬 +30%";
-        b.TooltipText = on
-            ? "开：开局获得已学天赋的加成。\n关闭后这局不吃天赋，结算余烬 +30%。\n每日挑战、Blitz、Dread、自定义和联机里会自动关闭。"
-            : "关：这局不吃天赋，结算余烬 +30%。再点一次打开。";
-        b.AddThemeColorOverride("font_color", on ? LgUi.Gold : LgUi.TextDim);
+        if (panel.FindChild("State", true, false) is Label state)
+        {
+            state.Text = on ? "传承效果：开启" : "已关闭 · 本局余烬 +30%";
+            state.AddThemeColorOverride("font_color", on ? Pal.Cream : Pal.Dim);
+        }
+
+        if (panel.FindChild("Flame", true, false) is Control flame) flame.Modulate = on ? Colors.White : new Color(1, 1, 1, 0.35f);
+        (panel.FindChild("Switch", true, false) as Control)?.QueueRedraw();
+        panel.TooltipText = on
+            ? "开启：开局获得已学天赋的加成。\n关闭后这一局不吃天赋，结算余烬 +30%。\n每日挑战、Blitz、Dread、自定义和联机里会自动关闭。"
+            : "关闭：这一局不吃天赋，结算余烬 +30%。\n再点一次重新开启。";
+    }
+
+    private static void DrawSwitch(Control c, bool on)
+    {
+        var s = c.Size;
+        var r = s.Y / 2;
+        var track = on ? Pal.A(Pal.Ember, 0.9f) : Pal.A(Pal.Faint, 0.5f);
+        c.DrawCircle(new Vector2(r, r), r, track);
+        c.DrawCircle(new Vector2(s.X - r, r), r, track);
+        c.DrawRect(new Rect2(r, 0, s.X - 2 * r, s.Y), track);
+        var knob = new Vector2(on ? s.X - r : r, r);
+        c.DrawCircle(knob, r - 5, on ? Pal.Cream : Pal.Dim);
+        c.DrawArc(knob, r - 5, 0, Mathf.Tau, 32, Pal.A(Pal.Outline, 0.7f), 1.5f, true);
     }
 }

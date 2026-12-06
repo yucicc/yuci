@@ -49,9 +49,8 @@ internal static class MainMenuEntry
     private static void AddPlainButton(Node menuNode)
     {
         if (menuNode is not Control menu || menu.GetNodeOrNull(NodeName) != null) return;
-        var b = LgUi.MakeButton("传承", LegacyPanel.Open, 28, 200);
+        var b = LgUi.Btn("传承", LegacyPanel.Open, 28, 200, 60);
         b.Name = NodeName;
-        b.Theme = LgUi.MakeTheme();
         b.AnchorTop = 1;
         b.AnchorBottom = 1;
         b.OffsetLeft = 40;

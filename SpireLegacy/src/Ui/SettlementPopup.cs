@@ -1,19 +1,37 @@
 namespace SpireLegacy;
 
-/// <summary>一局结束时的「本局获得余烬」弹窗，可以展开看明细。</summary>
+/// <summary>一局结束时的「余烬结算」面板：大号数字从 0 涨到本局所得，可以展开看每一项怎么算的。</summary>
 internal static class SettlementPopup
 {
     private static Control? _root;
 
     public static void Close()
     {
-        if (_root != null && GodotObject.IsInstanceValid(_root)) _root.QueueFree();
+        var root = _root;
         _root = null;
+        if (root == null || !GodotObject.IsInstanceValid(root)) return;
+        if (!root.IsInsideTree())
+        {
+            root.QueueFree();
+            return;
+        }
+
+        root.MouseFilter = Control.MouseFilterEnum.Ignore;
+        var tw = LgUi.Anim(root);
+        if (tw == null)
+        {
+            root.QueueFree();
+            return;
+        }
+
+        tw.TweenProperty(root, "modulate:a", 0.0, 0.18);
+        tw.TweenCallback(Callable.From(root.QueueFree));
     }
 
     public static void Show(SettlementRecord r)
     {
-        Close();
+        if (_root != null && GodotObject.IsInstanceValid(_root)) _root.QueueFree();
+        _root = null;
         var layer = LgUi.Layer();
         if (layer == null) return;
 
@@ -23,61 +41,138 @@ internal static class SettlementPopup
         var panel = new PanelContainer();
         panel.AnchorLeft = 0.5f;
         panel.AnchorRight = 0.5f;
-        panel.OffsetLeft = -340;
-        panel.OffsetRight = 340;
-        panel.OffsetTop = 70;
+        panel.OffsetLeft = -380;
+        panel.OffsetRight = 380;
+        panel.OffsetTop = 56;
         panel.GrowHorizontal = Control.GrowDirection.Both;
+        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.05f, 0.05f, 0.065f, 0.97f), Pal.Bronze, 30));
+        LgUi.Ornament(panel);
         root.AddChild(panel);
 
-        var vb = new VBoxContainer();
-        vb.AddThemeConstantOverride("separation", 8);
-        panel.AddChild(vb);
+        var v = new VBoxContainer();
+        v.AddThemeConstantOverride("separation", 10);
+        panel.AddChild(v);
 
-        vb.AddChild(Centered(LgUi.MakeLabel("尖塔传承", 22, LgUi.Gold)));
-        vb.AddChild(Centered(LgUi.MakeLabel($"本局获得余烬 +{r.Total}", 36, LgUi.Ember)));
-        vb.AddChild(Centered(LgUi.MakeLabel($"余烬余额：{LegacyStore.Data.Embers}", 20, LgUi.TextMain)));
+        v.AddChild(Center(LgUi.Txt("尖塔传承 · 余烬结算", 24, Pal.Gold, true)));
+        v.AddChild(Shrink(LgUi.Divider(470)));
+
+        // 主角：火焰 + 涨上去的数字
+        var hero = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+        hero.AddThemeConstantOverride("separation", 18);
+        var flame = Glyphs.Icon("flame", 88, Pal.Ember);
+        flame.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        hero.AddChild(flame);
+        var heroCol = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+        heroCol.AddThemeConstantOverride("separation", -4);
+        var number = LgUi.Txt("+0", 72, Pal.Ember, true, 10);
+        heroCol.AddChild(number);
+        heroCol.AddChild(LgUi.Txt(Outcome(r), 21, Pal.Dim));
+        hero.AddChild(heroCol);
+        v.AddChild(hero);
+
+        v.AddChild(Center(LgUi.Txt($"余烬余额　{LegacyStore.Data.Embers}", 23, Pal.Cream)));
+
         if (r.FirstWin)
-            vb.AddChild(Centered(LgUi.MakeLabel($"{Talents.CharacterName(r.Character)}首次获胜！额外 +50", 22, LgUi.Gold)));
+        {
+            var ribbon = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            ribbon.AddThemeConstantOverride("separation", 10);
+            ribbon.AddChild(Glyphs.Icon("star", 26, Pal.GoldBright));
+            ribbon.AddChild(LgUi.Txt($"{Talents.CharacterName(r.Character)}首次获胜 · 额外 +{EmberMath.FirstWin}", 24, Pal.GoldBright, true));
+            ribbon.AddChild(Glyphs.Icon("star", 26, Pal.GoldBright));
+            v.AddChild(ribbon);
+        }
 
-        var details = new VBoxContainer { Visible = false };
+        var details = new VBoxContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         details.AddThemeConstantOverride("separation", 4);
-        foreach (var line in Lines(r)) details.AddChild(LgUi.MakeLabel(line, 19, LgUi.TextMain, wrap: true));
-        vb.AddChild(details);
+        FillDetails(details, r);
+        v.AddChild(details);
 
         var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        buttons.AddThemeConstantOverride("separation", 16);
+        buttons.AddThemeConstantOverride("separation", 20);
         Button? toggle = null;
-        toggle = LgUi.MakeButton("查看明细", () =>
+        toggle = LgUi.Btn("查看明细", () =>
         {
             details.Visible = !details.Visible;
             if (toggle != null) toggle.Text = details.Visible ? "收起明细" : "查看明细";
-        }, 20, 150);
+        }, 22, 180, 54);
         buttons.AddChild(toggle);
-        buttons.AddChild(LgUi.MakeButton("好", Close, 20, 120));
-        vb.AddChild(buttons);
+        buttons.AddChild(LgUi.Btn("好", Close, 22, 150, 54, primary: true));
+        v.AddChild(buttons);
 
         layer.AddChild(root);
         _root = root;
+
+        // 动画：淡入、数字上涨、火焰轻轻跳动
+        LgUi.FadeIn(root, 0.3);
+        var total = r.Total;
+        var count = LgUi.Anim(number);
+        if (count == null)
+        {
+            number.Text = "+" + total;
+        }
+        else
+        {
+            count.TweenInterval(0.25);
+            count.TweenMethod(Callable.From<float>(x =>
+            {
+                if (GodotObject.IsInstanceValid(number)) number.Text = "+" + (int)Math.Round(x);
+            }), 0f, (float)total, 1.2).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        }
+
+        flame.PivotOffset = new Vector2(44, 44);
+        var flicker = LgUi.Anim(flame);
+        if (flicker != null)
+        {
+            flicker.SetLoops();
+            flicker.TweenProperty(flame, "scale", new Vector2(1.06f, 1.08f), 0.55).SetTrans(Tween.TransitionType.Sine);
+            flicker.TweenProperty(flame, "scale", Vector2.One, 0.55).SetTrans(Tween.TransitionType.Sine);
+        }
     }
 
-    private static Control Centered(Label l)
+    private static string Outcome(SettlementRecord r)
     {
-        l.HorizontalAlignment = HorizontalAlignment.Center;
+        if (r.Victory) return "登顶成功";
+        if (r.Abandoned) return $"中途放弃 · 第 {r.Floors} 层";
+        return $"倒在了第 {r.Floors} 层";
+    }
+
+    private static void FillDetails(VBoxContainer box, SettlementRecord r)
+    {
+        box.AddChild(Shrink(LgUi.Divider(470, Pal.Bronze)));
+        Row(box, $"爬了 {r.Floors} 层", $"+{r.Floors * EmberMath.PerFloor}");
+        Row(box, $"击败精英 {r.Elites} 个", $"+{r.Elites * EmberMath.PerElite}");
+        Row(box, $"击败 Boss {r.Bosses} 个", $"+{r.Bosses * EmberMath.PerBoss}");
+        Row(box, $"通关 {r.ActsCleared} 幕", $"+{r.ActsCleared * EmberMath.PerAct}");
+        if (r.Victory) Row(box, "最终胜利", $"+{EmberMath.Victory}");
+        if (r.FirstWin) Row(box, $"{Talents.CharacterName(r.Character)}首次获胜", $"+{EmberMath.FirstWin}");
+        Row(box, "小计", r.BaseTotal.ToString(), Pal.Cream);
+        Row(box, $"进阶 {r.Ascension}", $"×{1 + 0.1 * r.Ascension:0.0}");
+        if (!r.TalentsOn) Row(box, $"纯净奖励（{r.OffReason}）", "×1.3");
+        if (r.Abandoned) Row(box, "中途放弃", "×0.5", Pal.Red);
+        box.AddChild(Shrink(LgUi.Divider(470, Pal.Bronze)));
+        Row(box, "合计", $"+{r.Total}", Pal.GoldBright, 26);
+    }
+
+    private static void Row(VBoxContainer box, string label, string value, Color? color = null, int size = 21)
+    {
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        var l = LgUi.Para(label, size, Pal.Cream);
+        row.AddChild(l);
+        var val = LgUi.Txt(value, size, color ?? Pal.Gold, true);
+        val.HorizontalAlignment = Godot.HorizontalAlignment.Right;
+        row.AddChild(val);
+        box.AddChild(row);
+    }
+
+    private static Label Center(Label l)
+    {
+        l.HorizontalAlignment = Godot.HorizontalAlignment.Center;
         return l;
     }
 
-    private static IEnumerable<string> Lines(SettlementRecord r)
+    private static Control Shrink(Control c)
     {
-        yield return $"爬了 {r.Floors} 层：+{r.Floors * EmberMath.PerFloor}";
-        yield return $"击败精英 {r.Elites} 个：+{r.Elites * EmberMath.PerElite}";
-        yield return $"击败 Boss {r.Bosses} 个：+{r.Bosses * EmberMath.PerBoss}";
-        yield return $"通关 {r.ActsCleared} 幕：+{r.ActsCleared * EmberMath.PerAct}";
-        if (r.Victory) yield return $"最终胜利：+{EmberMath.Victory}";
-        if (r.FirstWin) yield return $"{Talents.CharacterName(r.Character)}首次获胜：+{EmberMath.FirstWin}";
-        yield return $"小计：{r.BaseTotal}";
-        yield return $"进阶 {r.Ascension}：×{1 + 0.1 * r.Ascension:0.0}";
-        if (!r.TalentsOn) yield return $"纯净奖励（{r.OffReason}）：×1.3";
-        if (r.Abandoned) yield return "中途放弃：×0.5";
-        yield return $"合计：{r.BaseTotal} × {r.Multiplier:0.###} ≈ {r.Total}";
+        c.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        return c;
     }
 }

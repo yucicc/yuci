@@ -34,6 +34,9 @@ internal sealed class TalentDef
     /// <summary>打法标签，比如“箭矢”“旋律”。</summary>
     public string Style { get; init; } = "";
 
+    /// <summary>界面上画的小图标（见 Ui/Glyphs.cs）。</summary>
+    public string Glyph { get; init; } = "star";
+
     public int MaxLevel => Costs.Length;
 }
 
@@ -92,6 +95,14 @@ internal static class Talents
         Branch.Wealth => "财富：更有钱。",
         Branch.Mind => "智识：更多选择，几乎不改数值，最适合先点。",
         _ => "角色专精：只对对应角色生效。",
+    };
+
+    public static string BranchTagline(Branch b) => b switch
+    {
+        Branch.Body => "更耐打",
+        Branch.Wealth => "更有钱",
+        Branch.Mind => "更多选择",
+        _ => "角色专精",
     };
 
     public static CharacterInfo? Character(string key) =>
@@ -167,31 +178,31 @@ internal static class Talents
             // ===== 体魄（共 1310） =====
             new()
             {
-                Id = Tough, Name = "坚韧", Branch = Branch.Body, Implemented = true,
+                Id = Tough, Glyph = "heart", Name = "坚韧", Branch = Branch.Body, Implemented = true,
                 Costs = new[] { 20, 60, 100 },
                 Effects = new[] { "最大生命 +3", "最大生命 +6", "最大生命 +9" },
             },
             new()
             {
-                Id = "body.breather", Name = "喘息", Branch = Branch.Body,
+                Id = "body.breather", Glyph = "campfire", Name = "喘息", Branch = Branch.Body,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "篝火休息时多回复 5% 最大生命", "篝火休息时多回复 10% 最大生命" },
             },
             new()
             {
-                Id = Medkit, Name = "应急药囊", Branch = Branch.Body, Implemented = true,
+                Id = Medkit, Glyph = "flask", Name = "应急药囊", Branch = Branch.Body, Implemented = true,
                 Costs = new[] { 100 },
                 Effects = new[] { "开局自带 1 瓶随机药水" },
             },
             new()
             {
-                Id = Pouch, Name = "大号药包", Branch = Branch.Body, Implemented = true,
+                Id = Pouch, Glyph = "flasks", Name = "大号药包", Branch = Branch.Body, Implemented = true,
                 Costs = new[] { 250 },
                 Effects = new[] { "药水栏 +1" },
             },
             new()
             {
-                Id = "body.undying", Name = "不屈", Branch = Branch.Body, Capstone = true,
+                Id = "body.undying", Glyph = "revive", Name = "不屈", Branch = Branch.Body, Capstone = true,
                 Costs = new[] { 600 },
                 Effects = new[] { "每局 1 次：受到致命伤害时保留 1 点生命，并回复 10% 最大生命" },
             },
@@ -199,31 +210,31 @@ internal static class Talents
             // ===== 财富（共 1210） =====
             new()
             {
-                Id = Stash, Name = "私房钱", Branch = Branch.Wealth, Implemented = true,
+                Id = Stash, Glyph = "coin", Name = "私房钱", Branch = Branch.Wealth, Implemented = true,
                 Costs = new[] { 20, 60, 100 },
                 Effects = new[] { "开局金币 +25", "开局金币 +50", "开局金币 +75" },
             },
             new()
             {
-                Id = "wealth.regular", Name = "熟客", Branch = Branch.Wealth,
+                Id = "wealth.regular", Glyph = "tag", Name = "熟客", Branch = Branch.Wealth,
                 Costs = new[] { 80, 150 },
                 Effects = new[] { "商店价格 -5%", "商店价格 -10%" },
             },
             new()
             {
-                Id = "wealth.declutter", Name = "断舍离", Branch = Branch.Wealth,
+                Id = "wealth.declutter", Glyph = "cardx", Name = "断舍离", Branch = Branch.Wealth,
                 Costs = new[] { 120 },
                 Effects = new[] { "商店删牌价格 -25%" },
             },
             new()
             {
-                Id = "wealth.spoils", Name = "战利品", Branch = Branch.Wealth,
+                Id = "wealth.spoils", Glyph = "coins", Name = "战利品", Branch = Branch.Wealth,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "击败精英多得 10 金币", "击败精英多得 20 金币" },
             },
             new()
             {
-                Id = "wealth.patron", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
+                Id = "wealth.patron", Glyph = "gift", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
                 Costs = new[] { 500 },
                 Effects = new[] { "每局第一次进商店，可免费拿 1 张非稀有卡" },
             },
@@ -231,31 +242,31 @@ internal static class Talents
             // ===== 智识（共 1260） =====
             new()
             {
-                Id = "mind.rethink", Name = "再想想", Branch = Branch.Mind,
+                Id = "mind.rethink", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
                 Costs = new[] { 80, 200 },
                 Effects = new[] { "每幕可刷新卡牌奖励 1 次", "每幕可刷新卡牌奖励 2 次" },
             },
             new()
             {
-                Id = "mind.keeneye", Name = "慧眼", Branch = Branch.Mind,
+                Id = "mind.keeneye", Glyph = "eye", Name = "慧眼", Branch = Branch.Mind,
                 Costs = new[] { 100 },
                 Effects = new[] { "Boss 战后的卡牌奖励多 1 个选项" },
             },
             new()
             {
-                Id = Review, Name = "温故", Branch = Branch.Mind, Implemented = true,
+                Id = Review, Glyph = "book", Name = "温故", Branch = Branch.Mind, Implemented = true,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "开局自选 1 张初始牌升级", "开局自选 2 张初始牌升级" },
             },
             new()
             {
-                Id = "mind.tradeoff", Name = "取舍", Branch = Branch.Mind,
+                Id = "mind.tradeoff", Glyph = "scale", Name = "取舍", Branch = Branch.Mind,
                 Costs = new[] { 100 },
                 Effects = new[] { "跳过卡牌奖励时获得 15 金币" },
             },
             new()
             {
-                Id = Heirloom, Name = "传家之宝", Branch = Branch.Mind, Capstone = true, Implemented = true,
+                Id = Heirloom, Glyph = "gem", Name = "传家之宝", Branch = Branch.Mind, Capstone = true, Implemented = true,
                 Costs = new[] { 600 },
                 Effects = new[] { "开局从 3 个随机普通遗物中选 1 个" },
             },
@@ -263,40 +274,40 @@ internal static class Talents
 
         // ===== 角色专精（每个角色 780） =====
         AddCharacter(list, "Fool",
-            ("steadybow", "稳弓", 120, "每场战斗开始时瞄准 +2（初始遗物的 6 层变成 8 层）", "箭矢", true),
-            ("echo", "余音", 160, "每场战斗第一次获得旋律时，抽 1 张牌", "旋律", false),
-            ("recovered", "失而复得", 300, "每场战斗第一次拔出箭矢时，获得 1 点能量", "箭矢", false),
-            ("harmony", "和声", 300, "每回合第一次获得旋律时，获得 3 点格挡", "旋律", false));
+            ("steadybow", "稳弓", 120, "每场战斗开始时瞄准 +2（初始遗物的 6 层变成 8 层）", "箭矢", true, "bow"),
+            ("echo", "余音", 160, "每场战斗第一次获得旋律时，抽 1 张牌", "旋律", false, "note"),
+            ("recovered", "失而复得", 300, "每场战斗第一次拔出箭矢时，获得 1 点能量", "箭矢", false, "arrowback"),
+            ("harmony", "和声", 300, "每回合第一次获得旋律时，获得 3 点格挡", "旋律", false, "notes"));
 
         AddCharacter(list, "Ironclad",
-            ("boilingblood", "沸血", 120, "战斗结束时多回复 2 点生命（与初始遗物叠加）", "通用", false),
-            ("firststrike", "先声夺人", 160, "每场战斗第一回合力量 +2，回合结束后消失", "通用", false),
-            ("bloodbath", "浴血", 300, "每场战斗第一次因自己的牌失去生命时，获得 2 点力量", "自残", false),
-            ("burnout", "焚尽", 300, "每消耗 1 张牌获得 2 点格挡，每场最多 5 次", "消耗", false));
+            ("boilingblood", "沸血", 120, "战斗结束时多回复 2 点生命（与初始遗物叠加）", "通用", false, "drop"),
+            ("firststrike", "先声夺人", 160, "每场战斗第一回合力量 +2，回合结束后消失", "通用", false, "sword"),
+            ("bloodbath", "浴血", 300, "每场战斗第一次因自己的牌失去生命时，获得 2 点力量", "自残", false, "dropsword"),
+            ("burnout", "焚尽", 300, "每消耗 1 张牌获得 2 点格挡，每场最多 5 次", "消耗", false, "flame"));
 
         AddCharacter(list, "Silent",
-            ("thickpoison", "浓毒", 120, "每场战斗第一次让敌人中毒时，额外 +2 层", "中毒", false),
-            ("sleeveknife", "袖里刀", 160, "每场战斗开始时，手里多 1 张小刀", "小刀", false),
-            ("corrode", "蚀骨", 300, "每回合开始时，已中毒的敌人中毒 +1", "中毒", false),
-            ("flyingknife", "飞刀", 300, "小刀伤害 +1", "小刀", false));
+            ("thickpoison", "浓毒", 120, "每场战斗第一次让敌人中毒时，额外 +2 层", "中毒", false, "drop"),
+            ("sleeveknife", "袖里刀", 160, "每场战斗开始时，手里多 1 张小刀", "小刀", false, "dagger"),
+            ("corrode", "蚀骨", 300, "每回合开始时，已中毒的敌人中毒 +1", "中毒", false, "skull"),
+            ("flyingknife", "飞刀", 300, "小刀伤害 +1", "小刀", false, "daggers"));
 
         AddCharacter(list, "Defect",
-            ("coolant", "冷却液", 120, "战斗开始时额外生成 1 个冰霜充能球", "通用", false),
-            ("residual", "余电", 160, "每场战斗第一次激发充能球时，抽 1 张牌", "通用", false),
-            ("expansion", "扩容", 300, "充能球栏位 +1", "多球", false),
-            ("calibration", "精密调校", 300, "每场战斗开始时获得 1 点集中", "集中", false));
+            ("coolant", "冷却液", 120, "战斗开始时额外生成 1 个冰霜充能球", "通用", false, "snowflake"),
+            ("residual", "余电", 160, "每场战斗第一次激发充能球时，抽 1 张牌", "通用", false, "bolt"),
+            ("expansion", "扩容", 300, "充能球栏位 +1", "多球", false, "orbs"),
+            ("calibration", "精密调校", 300, "每场战斗开始时获得 1 点集中", "集中", false, "gear"));
 
         AddCharacter(list, "Regent",
-            ("starfire", "星火", 120, "每场战斗开始时星辰 +1", "星辰", false),
-            ("temper", "淬炼", 160, "每场战斗第一次锻造时，多锻造 3 点", "铸剑", false),
-            ("undyingstar", "不熄之星", 300, "回合开始时如果没有星辰，获得 1 点", "星辰", false),
-            ("sovereignty", "王权", 300, "君主之刃伤害 +5", "铸剑", false));
+            ("starfire", "星火", 120, "每场战斗开始时星辰 +1", "星辰", false, "star"),
+            ("temper", "淬炼", 160, "每场战斗第一次锻造时，多锻造 3 点", "铸剑", false, "hammer"),
+            ("undyingstar", "不熄之星", 300, "回合开始时如果没有星辰，获得 1 点", "星辰", false, "sun"),
+            ("sovereignty", "王权", 300, "君主之刃伤害 +5", "铸剑", false, "crown"));
 
         AddCharacter(list, "Necrobinder",
-            ("sturdybones", "强健骨架", 120, "每场战斗开始时额外召唤 3，Osty 最大生命 +3", "召唤", false),
-            ("soulresonance", "灵魂共鸣", 160, "每场战斗开始时，手里多 1 张灵魂（0 费，抽 2 张牌）", "灵魂", false),
-            ("together", "生死与共", 300, "Osty 的攻击伤害 +2", "召唤", false),
-            ("spreadingdoom", "厄运蔓延", 300, "每回合开始时，有灾厄的敌人灾厄 +2", "灾厄", false));
+            ("sturdybones", "强健骨架", 120, "每场战斗开始时额外召唤 3，Osty 最大生命 +3", "召唤", false, "bone"),
+            ("soulresonance", "灵魂共鸣", 160, "每场战斗开始时，手里多 1 张灵魂（0 费，抽 2 张牌）", "灵魂", false, "ghost"),
+            ("together", "生死与共", 300, "Osty 的攻击伤害 +2", "召唤", false, "link"),
+            ("spreadingdoom", "厄运蔓延", 300, "每回合开始时，有灾厄的敌人灾厄 +2", "灾厄", false, "skull"));
 
         return list;
     }
@@ -304,19 +315,19 @@ internal static class Talents
     private static void AddCharacter(
         List<TalentDef> list,
         string ch,
-        (string id, string name, int cost, string effect, string style, bool implemented) smallA,
-        (string id, string name, int cost, string effect, string style, bool implemented) smallB,
-        (string id, string name, int cost, string effect, string style, bool implemented) capA,
-        (string id, string name, int cost, string effect, string style, bool implemented) capB)
+        (string id, string name, int cost, string effect, string style, bool implemented, string glyph) smallA,
+        (string id, string name, int cost, string effect, string style, bool implemented, string glyph) smallB,
+        (string id, string name, int cost, string effect, string style, bool implemented, string glyph) capA,
+        (string id, string name, int cost, string effect, string style, bool implemented, string glyph) capB)
     {
         list.Add(new TalentDef
         {
-            Id = Slim(ch), Name = "精简", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
+            Id = Slim(ch), Glyph = "cardminus", Name = "精简", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
             Costs = new[] { 80 }, Effects = new[] { "开局从牌组移除 1 张基础打击或防御" }, Style = "通用",
         });
         list.Add(new TalentDef
         {
-            Id = Specialty(ch), Name = "专长", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
+            Id = Specialty(ch), Glyph = "cardstar", Name = "专长", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
             Costs = new[] { 120 }, Effects = new[] { $"开局从 3 张{CharacterName(ch)}普通牌中选 1 张加入牌组" },
             Style = "通用",
         });
@@ -327,6 +338,7 @@ internal static class Talents
             {
                 Id = $"char.{ch}.{s.id}", Name = s.name, Branch = Branch.Character, CharacterKey = ch,
                 Implemented = s.implemented, Costs = new[] { s.cost }, Effects = new[] { s.effect }, Style = s.style,
+                Glyph = s.glyph,
             });
         }
 
@@ -336,7 +348,7 @@ internal static class Talents
             {
                 Id = $"char.{ch}.{c.id}", Name = c.name, Branch = Branch.Character, CharacterKey = ch,
                 Implemented = c.implemented, Capstone = true, ExclusiveGroup = $"char.{ch}.capstone",
-                Costs = new[] { c.cost }, Effects = new[] { c.effect }, Style = c.style,
+                Costs = new[] { c.cost }, Effects = new[] { c.effect }, Style = c.style, Glyph = c.glyph,
             });
         }
     }
