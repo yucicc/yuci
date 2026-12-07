@@ -83,11 +83,22 @@ internal static class Skin
         b.AddThemeColorOverride("font_disabled_color", new Color(0.62f, 0.6f, 0.57f));
     }
 
-    /// <summary>选中的标签页：游戏标签的描边图，染成金色叠在按钮上。</summary>
-    public static void AddSelectedStroke(Control target)
+    /// <summary>
+    /// 选中的标签页：游戏的“描边”图其实是实心的，要垫在按钮后面、比按钮大一圈，
+    /// 露出来的边缘就成了一圈金边。（叠在按钮上面会把文字盖住。）
+    /// 返回包好的控件；借不到图时返回 null。
+    /// </summary>
+    public static Control? WrapWithStroke(Button button, float grow = 6)
     {
         var tex = GameAssets.Icon(TabStrokeTex);
-        if (tex == null) return;
+        if (tex == null) return null;
+        var wrap = new Control
+        {
+            CustomMinimumSize = button.CustomMinimumSize,
+            SizeFlagsHorizontal = button.SizeFlagsHorizontal,
+            SizeFlagsVertical = button.SizeFlagsVertical,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
         var stroke = new NinePatchRect
         {
             Texture = tex,
@@ -99,7 +110,14 @@ internal static class Skin
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         stroke.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        target.AddChild(stroke);
+        stroke.OffsetLeft = -grow;
+        stroke.OffsetTop = -grow;
+        stroke.OffsetRight = grow;
+        stroke.OffsetBottom = grow;
+        wrap.AddChild(stroke);
+        button.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        wrap.AddChild(button);
+        return wrap;
     }
 
     /// <summary>游戏顶栏的火焰图标，用来表示“余烬”。借不到时用 MOD 画的火焰。</summary>

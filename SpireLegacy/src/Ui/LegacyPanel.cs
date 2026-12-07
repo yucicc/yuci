@@ -272,34 +272,31 @@ internal static class LegacyPanel
         if (_testMode) tabs.AddChild(Tab("素材", _gallery, () => SwitchTab(_charTab, true)));
     }
 
-    private static Button Tab(string text, bool selected, Action onPressed)
+    private static Control Tab(string text, bool selected, Action onPressed)
     {
         var b = LgUi.Btn(text, onPressed, 26, 210, 64);
-        MarkSelected(b, selected);
-        return b;
+        return MarkSelected(b, selected);
     }
 
-    /// <summary>选中的标签/角色：叠一圈游戏标签的金色描边；没有游戏图时换成金边底色。</summary>
-    private static void MarkSelected(Button b, bool selected)
+    /// <summary>选中的标签/角色：后面垫一圈金边、文字变金色；没选中的稍微暗一点。</summary>
+    private static Control MarkSelected(Button b, bool selected)
     {
         if (!selected)
         {
-            if (Skin.HasTextures) b.Modulate = new Color(0.82f, 0.82f, 0.85f);
-            return;
+            if (Skin.HasTextures) b.Modulate = new Color(0.78f, 0.78f, 0.82f);
+            return b;
         }
 
         b.AddThemeColorOverride("font_color", Pal.GoldBright);
         b.AddThemeColorOverride("font_hover_color", Pal.GoldBright);
-        if (Skin.HasTextures)
-        {
-            Skin.AddSelectedStroke(b);
-            return;
-        }
+        var wrapped = Skin.WrapWithStroke(b);
+        if (wrapped != null) return wrapped;
 
         var box = LgUi.ButtonBox(new Color(0.3f, 0.19f, 0.08f, 0.98f), Pal.GoldBright);
         box.BorderWidthBottom = 4;
         b.AddThemeStyleboxOverride("normal", box);
         b.AddThemeStyleboxOverride("hover", box);
+        return b;
     }
 
     private static void SwitchTab(bool charTab, bool gallery)
@@ -400,7 +397,7 @@ internal static class LegacyPanel
         return (panel, v);
     }
 
-    private static Button CharacterButton(CharacterInfo c)
+    private static Control CharacterButton(CharacterInfo c)
     {
         var selected = c.Key == _char;
         var branch = Talents.InBranch(Branch.Character, c.Key);
@@ -413,8 +410,6 @@ internal static class LegacyPanel
             _message = "";
             LgUi.Defer(Rebuild);
         }, 20, 0, 82);
-        MarkSelected(b, selected);
-
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         row.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         row.OffsetLeft = 14;
@@ -428,7 +423,7 @@ internal static class LegacyPanel
         col.AddChild(LgUi.Txt(learned > 0 ? $"已学 {learned}/{Learnable(branch)}" : "尚未学习", 16, learned > 0 ? Pal.Gold : Pal.Dim));
         row.AddChild(col);
         b.AddChild(row);
-        return b;
+        return MarkSelected(b, selected);
     }
 
     /// <summary>角色头像：优先用游戏自己的头像，没有就画一个代表图标。</summary>
