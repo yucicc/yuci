@@ -2,7 +2,7 @@ namespace SpireLegacy;
 
 internal enum NodeState
 {
-    Future,  // 第二版才开放
+    Future,  // 还在开发
     Locked,  // 前置没学
     Ready,   // 可以学
     Learned, // 学了但没满级
@@ -122,7 +122,7 @@ internal sealed class NodeView
         switch (state)
         {
             case NodeState.Future:
-                sub.AddChild(LgUi.Txt("第二版开放", 15, Pal.Faint, outline: 3));
+                sub.AddChild(LgUi.Txt("开发中", 15, Pal.Faint, outline: 3));
                 break;
             case NodeState.Locked:
                 sub.AddChild(LgUi.Txt("未解锁", 15, Pal.Dim, outline: 3));

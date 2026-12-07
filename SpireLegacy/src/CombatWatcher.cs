@@ -1,7 +1,8 @@
 namespace SpireLegacy;
 
 /// <summary>
-/// 战斗里的天赋。第一版只有愚者的「稳弓」：每场战斗第一个玩家回合开始时，瞄准 +2。
+/// 战斗时间点：战斗准备、玩家回合开始/结束、战斗结束。
+/// 愚者的「稳弓」在这里直接处理，其他角色和通用天赋交给 TalentEffects。
 /// </summary>
 internal static class CombatWatcher
 {
@@ -19,8 +20,13 @@ internal static class CombatWatcher
             _wired = cm;
             cm.CombatSetUp += OnCombatSetUp;
             cm.TurnStarted += OnTurnStarted;
-            // 战斗结束事件传的是“战斗房间”（不是战斗状态），这里不需要它，用 _ 忽略即可。
-            cm.CombatEnded += _ => _freshCombat = false;
+            cm.TurnEnded += state => ModEntry.Safe("turn end", () => OnTurnEnded(state));
+            // 战斗结束事件传的是“战斗房间”（不是战斗状态）
+            cm.CombatEnded += room =>
+            {
+                _freshCombat = false;
+                ModEntry.Safe("combat end", () => TalentEffects.OnCombatEnded(room));
+            };
             ModEntry.Log.Info("Combat events wired");
         }
         catch (Exception e)
@@ -29,11 +35,14 @@ internal static class CombatWatcher
         }
     }
 
-    private static void OnCombatSetUp(CombatState state) => _freshCombat = true;
+    private static void OnCombatSetUp(CombatState state)
+    {
+        _freshCombat = true;
+        ModEntry.Safe("combat setup", TalentEffects.OnCombatSetUp);
+    }
 
     private static void OnTurnStarted(CombatState state)
     {
-        if (!_freshCombat) return;
         try
         {
             if (state.CurrentSide != CombatSide.Player) return;
@@ -43,8 +52,17 @@ internal static class CombatWatcher
             return;
         }
 
+        var first = _freshCombat;
         _freshCombat = false;
-        ModEntry.Safe("first player turn", ApplyFirstTurnTalents);
+        RunFlow.Ensure(RunFlow.LiveState());
+        if (first) ModEntry.Safe("first player turn", ApplyFirstTurnTalents);
+        ModEntry.Safe("player turn start", () => TalentEffects.OnPlayerTurnStart(first));
+    }
+
+    private static void OnTurnEnded(object? state)
+    {
+        var side = state is CombatState cs ? cs.CurrentSide.ToString() : Compat.Text(state, "CurrentSide");
+        if (side == "Player") TalentEffects.OnPlayerTurnEnd();
     }
 
     private static void ApplyFirstTurnTalents()

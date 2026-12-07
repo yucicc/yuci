@@ -617,7 +617,7 @@ internal static class LegacyPanel
         Color statusColor;
         if (!t.Implemented)
         {
-            status = "第二版开放";
+            status = "开发中，暂时不能学";
             statusColor = Pal.Faint;
         }
         else if (lv >= t.MaxLevel)
@@ -710,7 +710,8 @@ internal static class LegacyPanel
         if (t.Capstone) tags.AddChild(LgUi.Pill("终极", Pal.Gold));
         if (!string.IsNullOrEmpty(t.ExclusiveGroup)) tags.AddChild(LgUi.Pill("二选一", Pal.Ember));
         if (t.Branch == Branch.Character && t.Style.Length > 0) tags.AddChild(LgUi.Pill(t.Style, Pal.Dim));
-        if (!t.Implemented) tags.AddChild(LgUi.Pill("第二版开放", Pal.Faint));
+        if (!t.Implemented) tags.AddChild(LgUi.Pill("开发中", Pal.Faint));
+        if (t.Experimental) tags.AddChild(LgUi.Pill("试验中", Pal.Ember));
         nameCol.AddChild(tags);
         top.AddChild(nameCol);
         d.AddChild(top);
@@ -877,7 +878,7 @@ internal static class LegacyPanel
         var enabled = false;
         if (state == NodeState.Future)
         {
-            text = "第二版开放";
+            text = "开发中";
         }
         else if (lv >= t.MaxLevel)
         {

@@ -183,8 +183,35 @@ internal static class StartChoices
         LgUi.Toast($"传承·专长：「{Compat.NameOf(chosen)}」加入牌组");
     }
 
-    private static List<CardModel> CardCandidates(RunState state, Player player)
+    /// <summary>老主顾的赠品：从 3 张本角色的普通/罕见牌里免费选 1 张（可以跳过）。</summary>
+    public static async Task PatronGift(RunState state, Player player)
     {
+        var pool = CardCandidates(state, player, "Common", "Uncommon");
+        if (pool.Count == 0)
+        {
+            LgUi.Toast("传承·老主顾的赠品：没找到可用的牌");
+            return;
+        }
+
+        var rng = Compat.StableRandom(RunFlow.KeyOf(state), "patron");
+        var offered = pool.OrderBy(_ => rng.Next()).Take(3).Select(c => state.CreateCard(c.CanonicalInstance, player)).ToList();
+        LgUi.Toast("传承·老主顾的赠品：老板送你一张牌，从 3 张里选 1 张（可以跳过）");
+        var (shown, chosen) = await ChooseOneCard(offered, player);
+        if (!shown) chosen = offered[rng.Next(offered.Count)];
+        foreach (var c in offered)
+        {
+            if (!ReferenceEquals(c, chosen)) Forget(state, c);
+        }
+
+        if (chosen == null) return;
+        var result = await CardPileCmd.Add(chosen, PileType.Deck);
+        CardCmd.PreviewCardPileAdd(result);
+        LgUi.Toast($"传承·老主顾的赠品：「{Compat.NameOf(chosen)}」加入牌组");
+    }
+
+    private static List<CardModel> CardCandidates(RunState state, Player player, params string[] rarities)
+    {
+        if (rarities.Length == 0) rarities = new[] { "Common" };
         var pool = Compat.Prop(player.Character, "CardPool");
         List<CardModel> cards;
         if (pool != null)
@@ -198,7 +225,7 @@ internal static class StartChoices
         }
 
         var commons = cards
-            .Where(c => Compat.RarityOf(c) == "Common")
+            .Where(c => rarities.Contains(Compat.RarityOf(c)))
             .GroupBy(Compat.IdOf).Select(g => g.First())
             .ToList();
         var allowed = commons.Where(c => Compat.Allowed(c, state)).ToList();

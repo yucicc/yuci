@@ -13,6 +13,9 @@ internal static class RunFlow
     private static bool _stepsRunning;
     private static readonly HashSet<string> FinishedKeys = new();
 
+    /// <summary>当前这一局的记录（天赋效果从这里读等级）。</summary>
+    internal static ActiveRunRecord? Active { get; private set; }
+
     // ---------- 游戏通知我们的时刻 ----------
 
     /// <summary>游戏开始准备一局新游戏。</summary>
@@ -21,6 +24,7 @@ internal static class RunFlow
         _newRunPending = true;
         _savedRunPending = false;
         _handledKey = "";
+        Active = null;
         FinishedKeys.Clear();
     }
 
@@ -30,6 +34,7 @@ internal static class RunFlow
         _savedRunPending = true;
         _newRunPending = false;
         _handledKey = "";
+        Active = null;
         FinishedKeys.Clear();
     }
 
@@ -44,6 +49,7 @@ internal static class RunFlow
         if (_handledKey.Length > 0) FinishedKeys.Add(_handledKey);
         _newRunPending = false;
         _savedRunPending = false;
+        Active = null;
     }
 
     internal static void OnLaunch(RunState? state)
@@ -66,8 +72,9 @@ internal static class RunFlow
             LegacyStore.Save();
         }
 
-        if (!rec.TalentsOn || rec.Steps.All(s => s.Done)) return;
         var kind = Compat.RoomKind(room);
+        if (rec.TalentsOn && kind == "Shop" && !rec.PatronUsed && rec.Level("wealth.patron") > 0) SchedulePatron();
+        if (!rec.TalentsOn || rec.Steps.All(s => s.Done)) return;
         if (!Compat.IsCalmRoom(kind)) return;
         ScheduleSteps(1.6);
     }
@@ -159,7 +166,7 @@ internal static class RunFlow
         var key = KeyOf(state);
         if (key.Length == 0) key = "obj:" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(state);
         if (FinishedKeys.Contains(key)) return null;
-        if (key == _handledKey) return LegacyStore.FindRun(key);
+        if (key == _handledKey) return Active = LegacyStore.FindRun(key);
 
         _handledKey = key;
         var isNew = _newRunPending;
@@ -172,12 +179,12 @@ internal static class RunFlow
         ModEntry.Log.Info($"Run {key}: new={isNew}, saved={isSaved}, record={(rec != null)}, floor={Floor(state)}");
 
         // 新开的局：发放开局奖励。
-        if (isNew) return StartRun(state, key);
+        if (isNew) return Active = StartRun(state, key);
         // 我们记录过的局：读档核对。
-        if (rec != null) return ResumeRun(state, key, rec);
+        if (rec != null) return Active = ResumeRun(state, key, rec);
         // 没有记录、但还在第一层：当作新开的局（比如游戏改了内部名字，没收到“新开局”通知）。
-        if (LooksFresh(state)) return StartRun(state, key);
-        return ResumeRun(state, key, null);
+        if (LooksFresh(state)) return Active = StartRun(state, key);
+        return Active = ResumeRun(state, key, null);
     }
 
     private static bool LooksFresh(RunState state) => Floor(state) <= 1;
@@ -429,6 +436,22 @@ internal static class RunFlow
             _stepsScheduled = false;
             TaskHelper.RunSafely(ModEntry.SafeAsync("start choices", RunPendingSteps));
         });
+    }
+
+    /// <summary>老主顾的赠品：每局第一次进商店，从 3 张非稀有牌里免费选 1 张。</summary>
+    private static void SchedulePatron()
+    {
+        LgUi.Delay(1.8, () => TaskHelper.RunSafely(ModEntry.SafeAsync("patron gift", async () =>
+        {
+            for (var i = 0; i < 20 && ScreenBusy(); i++) await LgUi.Wait(1.0);
+            var state = LiveState();
+            var rec = Active;
+            var player = LocalPlayer(state);
+            if (state == null || rec == null || player == null || rec.PatronUsed || Compat.InCombat()) return;
+            rec.PatronUsed = true;
+            LegacyStore.Save();
+            await StartChoices.PatronGift(state, player);
+        })));
     }
 
     private static bool ScreenBusy()

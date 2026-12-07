@@ -37,6 +37,12 @@ public sealed class ActiveRunRecord
     /// <summary>最后一次做开局选择时所在的楼层。</summary>
     public int StepsFloor { get; set; } = -1;
 
+    /// <summary>不屈（每局一次）已经用掉了。</summary>
+    public bool UndyingUsed { get; set; }
+
+    /// <summary>老主顾的赠品（每局第一次进商店）已经领过了。</summary>
+    public bool PatronUsed { get; set; }
+
     public int Level(string id) => Talents.LevelIn(Levels, id);
 }
 

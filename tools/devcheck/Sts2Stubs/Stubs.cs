@@ -83,6 +83,7 @@ namespace MegaCrit.Sts2.Core.Entities.Creatures
     {
         public int MaxHp => throw null!;
         public int CurrentHp => throw null!;
+        public MegaCrit.Sts2.Core.Combat.CombatState? CombatState => throw null!;
     }
 }
 
@@ -207,6 +208,7 @@ namespace MegaCrit.Sts2.Core.Combat
 
     public class CombatState
     {
+        public MegaCrit.Sts2.Core.Models.CardModel CreateCard(MegaCrit.Sts2.Core.Models.CardModel canonical, MegaCrit.Sts2.Core.Entities.Players.Player owner) => throw null!;
         public CombatSide CurrentSide => throw null!;
         public int RoundNumber => throw null!;
     }
@@ -218,6 +220,8 @@ namespace MegaCrit.Sts2.Core.Combat
         public Task SetUpCombat(CombatState state) => throw null!;
         public event Action<CombatState>? CombatSetUp;
         public event Action<CombatState>? TurnStarted;
+        public event Action<CombatState>? TurnEnded;
+        public CombatState? DebugOnlyGetState() => throw null!;
         public event Action<CombatRoom>? CombatEnded;
     }
 }
@@ -275,6 +279,12 @@ namespace MegaCrit.Sts2.Core.Commands
 
     public struct CardPileAddResult { }
 
+    public static class PlayerCmd
+    {
+        public static Task GainGold(decimal amount, Player player) => throw null!;
+        public static Task GainEnergy(decimal amount, Player player) => throw null!;
+    }
+
     public static class CreatureCmd
     {
         public static Task SetMaxHp(Creature creature, decimal amount) => throw null!;
@@ -295,6 +305,7 @@ namespace MegaCrit.Sts2.Core.Commands
     {
         public static Task<CardPileAddResult> Add(CardModel card, PileType pile, bool skipVisuals = false) => throw null!;
         public static Task RemoveFromDeck(IReadOnlyList<CardModel> cards, bool showPreview = true) => throw null!;
+        public static Task AddGeneratedCardToCombat(CardModel card, PileType pile, Player player, bool addedByPlayer = true) => throw null!;
     }
 
     public static class CardCmd

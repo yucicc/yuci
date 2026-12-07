@@ -42,6 +42,8 @@ public static class ModEntry
             }
         }
 
+        Safe("talent effects", () => TalentEffects.Install(_harmony));
+        Safe("api survey", ApiSurvey.Log);
         Log.Info($"SpireLegacy ready: {ok} patches ok, {failed} failed. Save file: {LegacyStore.FilePath}");
     }
 
