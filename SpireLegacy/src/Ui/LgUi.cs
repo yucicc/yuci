@@ -48,7 +48,8 @@ internal static class LgUi
         if (_layer != null && GodotObject.IsInstanceValid(_layer)) return _layer;
         var root = Tree?.Root;
         if (root == null) return null;
-        _layer = new CanvasLayer { Name = "SpireLegacyUi", Layer = 110 };
+        // 图层要高于游戏的结算画面等界面，否则游戏的淡出文字会叠在我们的面板上
+        _layer = new CanvasLayer { Name = "SpireLegacyUi", Layer = 200 };
         _layer.ProcessMode = Node.ProcessModeEnum.Always;
         root.CallDeferred(Node.MethodName.AddChild, _layer);
         _toasts = null;

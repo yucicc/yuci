@@ -9,9 +9,14 @@ internal enum NodeState
     Maxed,   // 满级
 }
 
-/// <summary>传承树上的一个天赋节点：圆形底座 + 图标 + 等级小菱形 + 名字。</summary>
+/// <summary>
+/// 传承树上的一个天赋节点：左边圆形底座 + 图标，右边名字、等级小菱形和下一级花费。
+/// 名字放在右边，节点之间的连线就不会穿过文字。
+/// </summary>
 internal sealed class NodeView
 {
+    public const float HolderWidth = 92;
+
     public TalentDef Def = null!;
     public Control Root = null!;
     public Control Holder = null!;
@@ -37,39 +42,41 @@ internal sealed class NodeView
         var canBuyNext = state is NodeState.Ready or NodeState.Learned && reason == null && lv < t.MaxLevel &&
                          data.Embers >= t.Costs[lv];
         var size = t.Capstone ? 76f : 64f;
+        var r = size / 2;
 
-        var root = new VBoxContainer
+        var root = new HBoxContainer
         {
             MouseFilter = Control.MouseFilterEnum.Stop,
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
-            CustomMinimumSize = new Vector2(140, 0),
+            CustomMinimumSize = new Vector2(262, 0),
             SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
         };
-        root.AddThemeConstantOverride("separation", 1);
+        root.AddThemeConstantOverride("separation", 10);
 
         var holder = new Control
         {
-            CustomMinimumSize = new Vector2(size + 16, size + 16),
-            SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+            CustomMinimumSize = new Vector2(HolderWidth, size + 16),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        var halo = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
-        halo.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        var face = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
-        face.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var halo = FullRect();
+        var face = FullRect();
         holder.AddChild(halo);
         holder.AddChild(face);
+        holder.AddChild(IconControl(t, state, r, new Vector2(HolderWidth, size + 16)));
+        var badge = FullRect();
+        holder.AddChild(badge);
         root.AddChild(holder);
 
-        var view = new NodeView { Def = t, Root = root, Holder = holder, Face = face, Radius = size / 2, Level = lv, State = state };
+        var view = new NodeView { Def = t, Root = root, Holder = holder, Face = face, Radius = r, Level = lv, State = state };
 
-        // 可以学/升级时，外圈有一圈呼吸的光
+        // 现在就能学/升级：外圈一圈呼吸的余烬光
         halo.Draw += () =>
         {
             if (!canBuyNext) return;
             var c = halo.Size / 2;
             for (var i = 0; i < 5; i++)
-                halo.DrawArc(c, size / 2 + 4 + i * 2.4f, 0, Mathf.Tau, 56, Pal.A(Pal.Ember, 0.34f - i * 0.06f), 3f, true);
+                halo.DrawArc(c, r + 4 + i * 2.4f, 0, Mathf.Tau, 56, Pal.A(Pal.Ember, 0.34f - i * 0.06f), 3f, true);
         };
         if (canBuyNext)
         {
@@ -82,13 +89,17 @@ internal sealed class NodeView
             }
         }
 
-        face.Draw += () => DrawFace(face, t, state, lv, isSelected(), size / 2);
+        face.Draw += () => DrawSocket(face, t, state, lv, isSelected(), r);
+        badge.Draw += () => DrawBadges(badge, t, state, r);
 
-        // 等级小菱形
-        var pips = new Control { CustomMinimumSize = new Vector2(0, 14), MouseFilter = Control.MouseFilterEnum.Ignore };
-        if (t.MaxLevel > 1) pips.Draw += () => DrawPips(pips, t.MaxLevel, lv, 4.5f, 15);
-        root.AddChild(pips);
-
+        // 右边：名字 + 等级 + 花费
+        var info = new VBoxContainer
+        {
+            CustomMinimumSize = new Vector2(154, 0),
+            Alignment = BoxContainer.AlignmentMode.Center,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        info.AddThemeConstantOverride("separation", 0);
         var nameColor = state switch
         {
             NodeState.Future => Pal.Faint,
@@ -97,9 +108,39 @@ internal sealed class NodeView
             NodeState.Learned => Pal.Gold,
             _ => Pal.GoldBright,
         };
-        var name = LgUi.Txt(t.Name, 19, nameColor, true);
-        name.HorizontalAlignment = Godot.HorizontalAlignment.Center;
-        root.AddChild(name);
+        info.AddChild(LgUi.Txt(t.Name, 21, nameColor, true));
+
+        var sub = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        sub.AddThemeConstantOverride("separation", 6);
+        if (t.MaxLevel > 1)
+        {
+            var pips = new Control { CustomMinimumSize = new Vector2(t.MaxLevel * 14, 16), MouseFilter = Control.MouseFilterEnum.Ignore };
+            pips.Draw += () => DrawPips(pips, t.MaxLevel, lv, 4.5f, 14);
+            sub.AddChild(pips);
+        }
+
+        switch (state)
+        {
+            case NodeState.Future:
+                sub.AddChild(LgUi.Txt("第二版开放", 15, Pal.Faint, outline: 3));
+                break;
+            case NodeState.Locked:
+                sub.AddChild(LgUi.Txt("未解锁", 15, Pal.Dim, outline: 3));
+                break;
+            case NodeState.Maxed:
+                sub.AddChild(LgUi.Txt(t.MaxLevel > 1 ? "满级" : "已学会", 15, Pal.GoldBright, outline: 3));
+                break;
+            default:
+                var cost = t.Costs[lv];
+                var fl = Glyphs.Icon("flame", 16, canBuyNext ? Pal.Ember : Pal.Dim, 1.3f);
+                fl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+                sub.AddChild(fl);
+                sub.AddChild(LgUi.Txt(cost.ToString(), 16, canBuyNext ? Pal.Ember : Pal.Dim, true, 3));
+                break;
+        }
+
+        info.AddChild(sub);
+        root.AddChild(info);
 
         root.MouseEntered += () =>
         {
@@ -118,53 +159,107 @@ internal sealed class NodeView
         return view;
     }
 
-    /// <summary>画节点的圆形底座和图标（详情卡片里的大图标也用它）。</summary>
-    public static void DrawFace(CanvasItem ci, TalentDef t, NodeState state, int lv, bool selected, float r)
+    private static Control FullRect()
     {
-        var c = ci is Control ctl ? ctl.Size / 2 : Vector2.Zero;
+        var c = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        c.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        return c;
+    }
+
+    /// <summary>
+    /// 节点中间的图标：优先用游戏自己的图标（还不能学的会调暗），借不到就用 MOD 画的线条图标。
+    /// </summary>
+    public static Control IconControl(TalentDef t, NodeState state, float r, Vector2 box)
+    {
+        var s = r * 1.42f;
+        var tex = GameAssets.Icon(t.Icon);
+        Control icon;
+        if (tex != null)
+        {
+            icon = new TextureRect
+            {
+                Texture = tex,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            icon.Modulate = state switch
+            {
+                NodeState.Future => new Color(0.4f, 0.4f, 0.43f, 0.7f),
+                NodeState.Locked => new Color(0.55f, 0.55f, 0.55f, 0.9f),
+                NodeState.Ready => new Color(0.93f, 0.93f, 0.93f),
+                _ => Colors.White,
+            };
+        }
+        else
+        {
+            s = r * 1.15f;
+            var color = state switch
+            {
+                NodeState.Future => Pal.A(Pal.Faint, 0.85f),
+                NodeState.Locked => Pal.Dim,
+                NodeState.Ready => Pal.Cream,
+                _ => Pal.GoldBright,
+            };
+            icon = Glyphs.Icon(t.Glyph, s, color, Math.Max(1.8f, r * 0.07f));
+        }
+
+        icon.Size = new Vector2(s, s);
+        icon.Position = (box - new Vector2(s, s)) / 2;
+        return icon;
+    }
+
+    /// <summary>底座：选中圈、深色圆底、已学的金光、外圈颜色（终极天赋多一圈和四个菱形）。</summary>
+    public static void DrawSocket(Control ci, TalentDef t, NodeState state, int lv, bool selected, float r)
+    {
+        var c = ci.Size / 2;
         if (selected) ci.DrawArc(c, r + 8, 0, Mathf.Tau, 64, Pal.A(Pal.GoldBright, 0.95f), 2.5f, true);
 
         ci.DrawCircle(c, r, Pal.Socket);
         if (lv > 0) ci.DrawCircle(c, r - 2, Pal.A(Pal.Gold, state == NodeState.Maxed ? 0.2f : 0.12f));
 
-        var ring = state switch
-        {
-            NodeState.Future => Pal.A(Pal.Faint, 0.7f),
-            NodeState.Locked => Pal.BronzeDim,
-            NodeState.Ready => Pal.Bronze,
-            NodeState.Learned => Pal.Gold,
-            _ => Pal.GoldBright,
-        };
+        var ring = RingColor(state);
         ci.DrawArc(c, r, 0, Mathf.Tau, 72, ring, state >= NodeState.Learned ? 3.5f : 2.5f, true);
-        if (t.Capstone)
+        if (!t.Capstone) return;
+        ci.DrawArc(c, r - 6, 0, Mathf.Tau, 72, Pal.A(ring, 0.55f), 1.5f, true);
+        for (var k = 0; k < 4; k++)
         {
-            ci.DrawArc(c, r - 6, 0, Mathf.Tau, 72, Pal.A(ring, 0.55f), 1.5f, true);
-            for (var k = 0; k < 4; k++)
-            {
-                var a = k * Mathf.Pi / 2;
-                LgUi.Diamond(ci, c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r, 5.5f, ring);
-            }
-        }
-
-        var glyph = state switch
-        {
-            NodeState.Future => Pal.A(Pal.Faint, 0.85f),
-            NodeState.Locked => Pal.Dim,
-            NodeState.Ready => Pal.Cream,
-            _ => Pal.GoldBright,
-        };
-        var gs = r * 1.15f;
-        Glyphs.Draw(ci, t.Glyph, new Rect2(c - new Vector2(gs, gs) / 2, new Vector2(gs, gs)), glyph, Math.Max(1.8f, r * 0.07f));
-
-        if (state is NodeState.Future or NodeState.Locked)
-        {
-            var lc = c + new Vector2(r * 0.66f, r * 0.66f);
-            ci.DrawCircle(lc, r * 0.3f, Pal.Socket);
-            ci.DrawArc(lc, r * 0.3f, 0, Mathf.Tau, 32, ring, 1.5f, true);
-            var ls = r * 0.36f;
-            Glyphs.Draw(ci, "lock", new Rect2(lc - new Vector2(ls, ls) / 2, new Vector2(ls, ls)), Pal.Dim, 1.4f);
+            var a = k * Mathf.Pi / 2;
+            LgUi.Diamond(ci, c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r, 5.5f, ring);
         }
     }
+
+    /// <summary>右下角的小锁（还不能学）；大号药包左下角加一个“+”。</summary>
+    private static void DrawBadges(Control ci, TalentDef t, NodeState state, float r)
+    {
+        var c = ci.Size / 2;
+        if (t.Id == Talents.Pouch)
+        {
+            var pc = c + new Vector2(-r * 0.68f, r * 0.62f);
+            ci.DrawCircle(pc, r * 0.3f, Pal.Socket);
+            ci.DrawArc(pc, r * 0.3f, 0, Mathf.Tau, 32, RingColor(state), 1.5f, true);
+            var h = r * 0.15f;
+            var pcol = state is NodeState.Future or NodeState.Locked ? Pal.Dim : Pal.GoldBright;
+            ci.DrawLine(pc + new Vector2(-h, 0), pc + new Vector2(h, 0), pcol, 2.4f, true);
+            ci.DrawLine(pc + new Vector2(0, -h), pc + new Vector2(0, h), pcol, 2.4f, true);
+        }
+
+        if (state is not (NodeState.Future or NodeState.Locked)) return;
+        var lc = c + new Vector2(r * 0.68f, r * 0.62f);
+        ci.DrawCircle(lc, r * 0.3f, Pal.Socket);
+        ci.DrawArc(lc, r * 0.3f, 0, Mathf.Tau, 32, RingColor(state), 1.5f, true);
+        var ls = r * 0.36f;
+        Glyphs.Draw(ci, "lock", new Rect2(lc - new Vector2(ls, ls) / 2, new Vector2(ls, ls)), Pal.Dim, 1.4f);
+    }
+
+    private static Color RingColor(NodeState state) => state switch
+    {
+        NodeState.Future => Pal.A(Pal.Faint, 0.7f),
+        NodeState.Locked => Pal.BronzeDim,
+        NodeState.Ready => Pal.Bronze,
+        NodeState.Learned => Pal.Gold,
+        _ => Pal.GoldBright,
+    };
 
     /// <summary>等级小菱形：实心 = 已学的级数。</summary>
     public static void DrawPips(Control c, int max, int lv, float r, float gap)

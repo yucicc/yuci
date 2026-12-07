@@ -10,8 +10,9 @@ internal static class LegacyPanel
 {
     private const float StageW = 1920;
     private const float StageH = 1080;
-    private static readonly Rect2 BodyRect = new(70, 196, 1180, 770);
-    private static readonly Rect2 CardRect = new(1288, 196, 562, 770);
+    // 左边留出游戏“返回”按钮的位置（它固定在屏幕左侧），右边留出边距
+    private static readonly Rect2 BodyRect = new(150, 196, 1140, 770);
+    private static readonly Rect2 CardRect = new(1310, 196, 530, 770);
 
     private static Control? _root;
     private static Control? _stage;
@@ -27,6 +28,8 @@ internal static class LegacyPanel
     private static readonly Dictionary<string, NodeView> Views = new();
 
     private static bool _charTab;
+    private static bool _gallery;
+    private static bool _layersLogged;
     private static string _char = "Fool";
     private static string _selected = Talents.Tough;
     private static string _message = "";
@@ -44,10 +47,15 @@ internal static class LegacyPanel
         var layer = LgUi.Layer();
         if (layer == null) return;
         GameAssets.DumpOnce();
+        if (!_layersLogged)
+        {
+            _layersLogged = true;
+            LgUi.Delay(0.5, () => GameAssets.LogCanvasLayers("legacy screen open"));
+        }
 
         var root = new Control { Name = "LegacyPanel", Theme = LgUi.MakeTheme(), MouseFilter = Control.MouseFilterEnum.Stop };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        var shade = new ColorRect { Color = Pal.Shade, MouseFilter = Control.MouseFilterEnum.Stop };
+        var shade = new ColorRect { Color = new Color(0.012f, 0.014f, 0.022f, 0.95f), MouseFilter = Control.MouseFilterEnum.Stop };
         shade.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         root.AddChild(shade);
         root.AddChild(LgUi.Vignette());
@@ -183,8 +191,8 @@ internal static class LegacyPanel
 
         var embers = new HBoxContainer
         {
-            Position = new Vector2(1290, 40),
-            Size = new Vector2(560, 100),
+            Position = new Vector2(1230, 40),
+            Size = new Vector2(600, 100),
             Alignment = BoxContainer.AlignmentMode.End,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
@@ -260,8 +268,9 @@ internal static class LegacyPanel
             child.QueueFree();
         }
 
-        tabs.AddChild(Tab("通用传承", !_charTab, () => SwitchTab(false)));
-        tabs.AddChild(Tab("角色专精", _charTab, () => SwitchTab(true)));
+        tabs.AddChild(Tab("通用传承", !_charTab && !_gallery, () => SwitchTab(false, false)));
+        tabs.AddChild(Tab("角色专精", _charTab && !_gallery, () => SwitchTab(true, false)));
+        if (_testMode) tabs.AddChild(Tab("素材", _gallery, () => SwitchTab(_charTab, true)));
     }
 
     private static Button Tab(string text, bool selected, Action onPressed)
@@ -279,10 +288,11 @@ internal static class LegacyPanel
         return b;
     }
 
-    private static void SwitchTab(bool charTab)
+    private static void SwitchTab(bool charTab, bool gallery)
     {
-        if (_charTab == charTab) return;
+        if (_charTab == charTab && _gallery == gallery) return;
         _charTab = charTab;
+        _gallery = gallery;
         _message = "";
         _selected = charTab ? Talents.Slim(_char) : Talents.Tough;
         LgUi.Defer(Rebuild);
@@ -301,7 +311,8 @@ internal static class LegacyPanel
             child.QueueFree();
         }
 
-        if (_charTab) BuildCharacterPage(_body);
+        if (_gallery) BuildGalleryPage(_body);
+        else if (_charTab) BuildCharacterPage(_body);
         else BuildGeneralPage(_body);
         RebuildTabs();
         RebuildEmberRow();
@@ -330,7 +341,7 @@ internal static class LegacyPanel
         body.AddChild(row);
 
         var listPanel = new PanelContainer { CustomMinimumSize = new Vector2(300, 0), SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        listPanel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.06f, 0.065f, 0.085f, 0.82f), Pal.A(Pal.Bronze, 0.55f), 16, 6, 1));
+        listPanel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.055f, 0.06f, 0.078f, 0.97f), Pal.A(Pal.Bronze, 0.6f), 16, 6, 1));
         var list = new VBoxContainer();
         list.AddThemeConstantOverride("separation", 10);
         listPanel.AddChild(list);
@@ -359,7 +370,7 @@ internal static class LegacyPanel
     private static (PanelContainer Panel, VBoxContainer Content) Column(string title, string subtitle)
     {
         var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.06f, 0.065f, 0.085f, 0.78f), Pal.A(Pal.Bronze, 0.55f), 14, 6, 1));
+        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.055f, 0.06f, 0.078f, 0.97f), Pal.A(Pal.Bronze, 0.6f), 14, 6, 1));
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 2);
         panel.AddChild(v);
@@ -477,7 +488,7 @@ internal static class LegacyPanel
         canvas.AddChild(lines);
         var col = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
         col.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        col.AddThemeConstantOverride("separation", 2);
+        col.AddThemeConstantOverride("separation", 30);
         canvas.AddChild(col);
 
         var data = LegacyStore.Data;
@@ -493,7 +504,7 @@ internal static class LegacyPanel
         if (forkCapstones)
         {
             var capRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
-            capRow.AddThemeConstantOverride("separation", 18);
+            capRow.AddThemeConstantOverride("separation", 14);
             var capList = list.Where(t => t.Capstone).ToList();
             for (var i = 0; i < capList.Count; i++)
             {
@@ -655,6 +666,15 @@ internal static class LegacyPanel
             child.QueueFree();
         }
 
+        if (_gallery)
+        {
+            d.AddChild(LgUi.Txt("素材预览", 36, Pal.GoldBright, true, 8));
+            d.AddChild(Centered(LgUi.Divider(440)));
+            d.AddChild(LgUi.Para("这里列出游戏自带、MOD 可以借用的界面图片。请把左边整页截图发给作者（可以滚动，分几张截）。作者会挑选合适的素材，让下一版界面更像原版。", 21, Pal.Cream));
+            d.AddChild(LgUi.Para("这些图片都在你自己电脑上的游戏里，MOD 只是借来显示。", 18, Pal.Dim));
+            return;
+        }
+
         var t = Talents.Get(_selected);
         if (t == null || (_charTab ? t.Branch != Branch.Character || t.CharacterKey != _char : t.Branch == Branch.Character))
         {
@@ -670,7 +690,11 @@ internal static class LegacyPanel
         var top = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         top.AddThemeConstantOverride("separation", 20);
         var big = new Control { CustomMinimumSize = new Vector2(120, 120), MouseFilter = Control.MouseFilterEnum.Ignore };
-        big.Draw += () => NodeView.DrawFace(big, t, state, lv, false, 52);
+        var bigFace = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        bigFace.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        bigFace.Draw += () => NodeView.DrawSocket(bigFace, t, state, lv, false, 52);
+        big.AddChild(bigFace);
+        big.AddChild(NodeView.IconControl(t, state, 52, new Vector2(120, 120)));
         top.AddChild(big);
         var nameCol = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         nameCol.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -706,25 +730,16 @@ internal static class LegacyPanel
 
         d.AddChild(lvRow);
 
-        // 效果
-        if (lv > 0)
+        // 效果：单级天赋直接写；多级天赋列出每一级（已学的标金，下一级高亮）
+        if (t.MaxLevel == 1)
         {
-            d.AddChild(Section("当前效果"));
-            d.AddChild(LgUi.Rich(LgUi.HighlightNumbers(t.Effects[lv - 1]), 24, Pal.Cream));
+            d.AddChild(Section("效果"));
+            d.AddChild(LgUi.Rich(LgUi.HighlightNumbers(t.Effects[0]), 24, Pal.Cream));
         }
-
-        if (lv < t.MaxLevel)
+        else
         {
-            d.AddChild(Section(lv == 0 ? "效果" : "下一级"));
-            d.AddChild(LgUi.Rich(LgUi.HighlightNumbers(t.Effects[lv]), 24, lv == 0 ? Pal.Cream : Pal.GoldBright));
-        }
-
-        if (t.MaxLevel > 1)
-        {
-            var parts = t.Costs.Select((c, i) =>
-                i < lv ? $"[color=#{Pal.Hex(Pal.Faint)}]{c}[/color]" :
-                i == lv ? $"[color=#{Pal.Hex(Pal.GoldBright)}]{c}[/color]" : c.ToString());
-            d.AddChild(LgUi.Rich("每级花费　" + string.Join(" / ", parts), 18, Pal.Dim));
+            d.AddChild(Section("各级效果"));
+            for (var i = 0; i < t.MaxLevel; i++) d.AddChild(LevelRow(t, i, lv));
         }
 
         if (reason != null && t.Implemented && lv < t.MaxLevel)
@@ -750,6 +765,89 @@ internal static class LegacyPanel
         }
 
         d.AddChild(ActionButton(t, state, lv, reason, data));
+    }
+
+    private static Control LevelRow(TalentDef t, int i, int lv)
+    {
+        var learned = i < lv;
+        var next = i == lv && t.Implemented;
+        var box = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        var sb = new StyleBoxFlat { BgColor = next ? Pal.A(Pal.Gold, 0.1f) : new Color(0, 0, 0, 0) };
+        if (next)
+        {
+            sb.BorderColor = Pal.A(Pal.Gold, 0.45f);
+            sb.SetBorderWidthAll(1);
+        }
+
+        sb.SetCornerRadiusAll(5);
+        sb.ContentMarginLeft = 10;
+        sb.ContentMarginRight = 12;
+        sb.ContentMarginTop = 4;
+        sb.ContentMarginBottom = 4;
+        box.AddThemeStyleboxOverride("panel", sb);
+
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 12);
+        box.AddChild(row);
+        var mark = new Control { CustomMinimumSize = new Vector2(14, 28), MouseFilter = Control.MouseFilterEnum.Ignore };
+        mark.Draw += () =>
+        {
+            var p = mark.Size / 2;
+            if (learned)
+            {
+                LgUi.Diamond(mark, p, 6, Pal.Gold);
+                return;
+            }
+
+            var r = 6f;
+            var pts = new[] { p + new Vector2(0, -r), p + new Vector2(r, 0), p + new Vector2(0, r), p + new Vector2(-r, 0), p + new Vector2(0, -r) };
+            mark.DrawPolyline(pts, next ? Pal.GoldBright : Pal.Faint, 1.4f, true);
+        };
+        row.AddChild(mark);
+        row.AddChild(LgUi.Txt($"{i + 1}级", 20, learned ? Pal.Gold : next ? Pal.GoldBright : Pal.Faint, true));
+        row.AddChild(LgUi.Rich(learned || next ? LgUi.HighlightNumbers(t.Effects[i]) : t.Effects[i], 21, learned || next ? Pal.Cream : Pal.Dim));
+        var cost = LgUi.Txt(learned ? "已学" : t.Costs[i].ToString(), 19, learned ? Pal.Faint : next ? Pal.Ember : Pal.Dim, true, 4);
+        cost.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        row.AddChild(cost);
+        return box;
+    }
+
+    // ---------- 测试模式：素材预览 ----------
+
+    private static void BuildGalleryPage(Control body)
+    {
+        var panel = new PanelContainer { Size = body.Size };
+        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.055f, 0.06f, 0.078f, 0.97f), Pal.A(Pal.Bronze, 0.6f), 14, 6, 1));
+        body.AddChild(panel);
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        panel.AddChild(scroll);
+        var grid = new GridContainer { Columns = 6 };
+        grid.AddThemeConstantOverride("h_separation", 10);
+        grid.AddThemeConstantOverride("v_separation", 12);
+        scroll.AddChild(grid);
+        foreach (var spec in GameAssets.Gallery)
+        {
+            var cell = new VBoxContainer { CustomMinimumSize = new Vector2(172, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
+            cell.AddThemeConstantOverride("separation", 2);
+            var frame = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            var fsb = new StyleBoxFlat { BgColor = new Color(0.16f, 0.16f, 0.19f) };
+            fsb.SetCornerRadiusAll(4);
+            fsb.SetContentMarginAll(4);
+            frame.AddThemeStyleboxOverride("panel", fsb);
+            var tex = GameAssets.Icon(spec);
+            frame.AddChild(new TextureRect
+            {
+                Texture = tex,
+                CustomMinimumSize = new Vector2(164, 110),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            });
+            cell.AddChild(frame);
+            cell.AddChild(LgUi.Para(spec, 13, Pal.Cream, 168));
+            cell.AddChild(LgUi.Txt(tex == null ? "（没找到）" : $"{tex.GetWidth()}×{tex.GetHeight()}", 13, Pal.Dim, outline: 2));
+            grid.AddChild(cell);
+        }
     }
 
     private static Control Section(string text)
@@ -925,6 +1023,7 @@ internal static class LegacyPanel
         if (++_titleClicks < 5) return;
         _titleClicks = 0;
         _testMode = !_testMode;
+        if (!_testMode) _gallery = false;
         _message = _testMode ? "已打开测试模式：右上角多了「测试：+500」按钮。" : "已关闭测试模式。";
         ModEntry.Log.Info($"Test mode {(_testMode ? "on" : "off")}");
         LgUi.Defer(Rebuild);

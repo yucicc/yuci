@@ -105,7 +105,8 @@ internal static class CharSelectToggle
     {
         var s = c.Size;
         var r = s.Y / 2;
-        var track = on ? Pal.A(Pal.Ember, 0.9f) : Pal.A(Pal.Faint, 0.5f);
+        // 颜色必须不透明：轨道由两个圆和一个矩形拼成，半透明会在重叠处出现深色条纹
+        var track = on ? new Color(0.86f, 0.5f, 0.2f) : new Color(0.24f, 0.23f, 0.22f);
         c.DrawCircle(new Vector2(r, r), r, track);
         c.DrawCircle(new Vector2(s.X - r, r), r, track);
         c.DrawRect(new Rect2(r, 0, s.X - 2 * r, s.Y), track);

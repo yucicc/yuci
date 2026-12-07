@@ -96,6 +96,121 @@ internal static class GameAssets
 
     public static string CharacterIconScene(string key) => $"res://scenes/ui/character_icons/{key.ToLowerInvariant()}_icon.tscn";
 
+    // ---------- 图标 ----------
+
+    private static readonly Dictionary<string, Texture2D?> IconCache = new();
+
+    /// <summary>
+    /// 把图标写法换成游戏里的图片：
+    /// ui:路径 → res://images/ui/路径.png；atlas:路径 → 界面图集里的一张；power:类名 → 那个能力的图标。
+    /// 找不到返回 null（界面会改用 MOD 自己画的图标）。
+    /// </summary>
+    public static Texture2D? Icon(string spec)
+    {
+        if (string.IsNullOrEmpty(spec)) return null;
+        if (IconCache.TryGetValue(spec, out var cached)) return cached;
+        Texture2D? tex = null;
+        try
+        {
+            var colon = spec.IndexOf(':');
+            var kind = colon > 0 ? spec[..colon] : "";
+            var name = colon > 0 ? spec[(colon + 1)..] : spec;
+            tex = kind switch
+            {
+                "ui" => Load<Texture2D>($"res://images/ui/{name}.png"),
+                "atlas" => Load<Texture2D>($"res://images/atlases/ui_atlas.sprites/{name}.tres"),
+                "power" => ModelTexture(ModelDb.AllPowers.FirstOrDefault(p => p.GetType().Name == name), "Icon", "BigIcon"),
+                "relic" => ModelTexture(ModelDb.AllRelics.FirstOrDefault(r => r.GetType().Name == name), "Icon", "BigIcon"),
+                "res" => Load<Texture2D>(name),
+                _ => null,
+            };
+        }
+        catch (Exception e)
+        {
+            ModEntry.Log.Warn($"Icon {spec} failed: {e.Message}");
+        }
+
+        IconCache[spec] = tex;
+        return tex;
+    }
+
+    private static Texture2D? ModelTexture(object? model, params string[] props)
+    {
+        if (model == null) return null;
+        foreach (var p in props)
+        {
+            try
+            {
+                if (Compat.Prop(model, p) is Texture2D t) return t;
+            }
+            catch
+            {
+                // 试下一个
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>结算明细里每一行配的游戏图标。</summary>
+    public const string ScoreFloor = "ui:game_over_screen/score_floor";
+    public const string ScoreElite = "ui:game_over_screen/score_elite";
+    public const string ScoreBoss = "ui:game_over_screen/score_boss";
+    public const string ScoreAscension = "ui:game_over_screen/score_ascension";
+
+    /// <summary>测试模式「素材」页里展示的候选素材（用来挑下一版界面用哪些）。</summary>
+    public static readonly string[] Gallery =
+    {
+        "ui:hover_tip", "ui:dialogue_nine_patch", "ui:tiny_nine_patch", "ui:fuzzy_nine_patch_char_select",
+        "ui:keyboard_icon_ninepatch", "ui:color_tab_bar", "ui:chain_link",
+        "ui:reward_screen/reward_panel", "ui:reward_screen/reward_banner", "ui:reward_screen/reward_item_button",
+        "ui:reward_screen/reward_skip_button", "ui:reward_screen/reward_chain",
+        "ui:reward_screen/reward_icon_money", "ui:reward_screen/reward_icon_card", "ui:reward_screen/reward_icon_card_removal",
+        "ui:reward_screen/reward_icon_card_upgrade", "ui:reward_screen/reward_icon_shared_relic", "ui:reward_screen/reward_icon_rare",
+        "ui:reward_screen/reward_icon_uncommon", "ui:reward_screen/reward_icon_special_card",
+        "atlas:submenu_panel", "atlas:submenu_panel_short", "atlas:popup_vertical", "atlas:popup_confirm_button",
+        "atlas:popup_cancel_button", "atlas:confirm_button", "atlas:proceed_button", "atlas:back_button", "atlas:event_button",
+        "atlas:ancient_event_option_button", "atlas:settings_tab_selected", "atlas:settings_tab_stroke",
+        "atlas:submenu_compendium_button", "atlas:checkbox_ticked", "atlas:checkbox_unticked",
+        "atlas:scrollbar_track_center", "atlas:scrollbar_train_large",
+        "atlas:top_bar/top_bar", "atlas:top_bar/top_bar_heart", "atlas:top_bar/top_bar_gold", "atlas:top_bar/top_bar_floor",
+        "atlas:top_bar/top_bar_ascension", "atlas:top_bar/top_bar_deck", "atlas:top_bar/top_bar_map",
+        "ui:game_over_screen/score_floor", "ui:game_over_screen/score_elite", "ui:game_over_screen/score_boss",
+        "ui:game_over_screen/score_ascension", "ui:game_over_screen/score_gold", "ui:game_over_screen/discovery_potion",
+        "ui:game_over_screen/discovery_relic", "ui:game_over_screen/discovery_card", "ui:game_over_screen/badge_healer",
+        "ui:game_over_screen/badge_restful", "ui:game_over_screen/badge_perfect", "ui:game_over_screen/badge_bronze",
+        "ui:game_over_screen/badge_gold", "ui:game_over_screen/badge_outline",
+        "ui:rest_site/option_heal", "ui:rest_site/option_smith", "ui:rest_site/option_outline",
+        "ui:run_history/shop", "ui:run_history/elite", "ui:run_history/treasure", "ui:run_history/rest_site",
+        "ui:main_menu/submenu_portrait_frame", "ui:main_menu/submenu_standard", "ui:emote/heart",
+        "power:AimPower", "power:StrengthPower", "power:PoisonPower", "power:FocusPower", "power:DoomPower",
+    };
+
+    /// <summary>把屏幕上所有图层（游戏的和 MOD 的）记进日志，用来确认谁盖在谁上面。</summary>
+    public static void LogCanvasLayers(string when)
+    {
+        try
+        {
+            var root = LgUi.Tree?.Root;
+            if (root == null) return;
+            var sb = new StringBuilder();
+
+            void Walk(Node n, int depth)
+            {
+                if (n is CanvasLayer cl) sb.Append($"  {cl.Name} layer={cl.Layer} visible={cl.Visible}\n");
+                if (depth >= 6) return;
+                foreach (var child in n.GetChildren()) Walk(child, depth + 1);
+            }
+
+            Walk(root, 0);
+            ModEntry.Log.Info($"Canvas layers ({when}):\n{sb}");
+        }
+        catch (Exception e)
+        {
+            ModEntry.Log.Warn($"Listing canvas layers failed: {e.Message}");
+        }
+    }
+
     /// <summary>按名字调用一个无参数的方法（游戏部件的方法名不确定时用）。</summary>
     public static bool CallIfExists(object target, string method)
     {
@@ -162,6 +277,9 @@ internal static class GameAssets
             Walk("res://images/atlases/ui_atlas.sprites/", 1);
             Walk("res://scenes/ui/", 0);
             Walk("res://themes/", 0);
+            sb.Append("powers: ").Append(string.Join(' ', ModelDb.AllPowers.Select(p => p.GetType().Name))).Append('\n');
+            sb.Append("relics: ").Append(string.Join(' ', ModelDb.AllRelics.Select(r => r.GetType().Name))).Append('\n');
+            sb.Append("potions: ").Append(string.Join(' ', ModelDb.AllPotions.Select(p => p.GetType().Name))).Append('\n');
             ModEntry.Log.Info("UI resource survey (for the next UI pass):\n" + sb);
         }
         catch (Exception e)

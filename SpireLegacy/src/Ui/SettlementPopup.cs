@@ -4,6 +4,7 @@ namespace SpireLegacy;
 internal static class SettlementPopup
 {
     private static Control? _root;
+    private static bool _layersLogged;
 
     public static void Close()
     {
@@ -101,6 +102,11 @@ internal static class SettlementPopup
 
         layer.AddChild(root);
         _root = root;
+        if (!_layersLogged)
+        {
+            _layersLogged = true;
+            LgUi.Delay(0.6, () => GameAssets.LogCanvasLayers("settlement popup"));
+        }
 
         // 动画：淡入、数字上涨、火焰轻轻跳动
         LgUi.FadeIn(root, 0.3);
@@ -139,23 +145,47 @@ internal static class SettlementPopup
     private static void FillDetails(VBoxContainer box, SettlementRecord r)
     {
         box.AddChild(Shrink(LgUi.Divider(470, Pal.Bronze)));
-        Row(box, $"爬了 {r.Floors} 层", $"+{r.Floors * EmberMath.PerFloor}");
-        Row(box, $"击败精英 {r.Elites} 个", $"+{r.Elites * EmberMath.PerElite}");
-        Row(box, $"击败 Boss {r.Bosses} 个", $"+{r.Bosses * EmberMath.PerBoss}");
-        Row(box, $"通关 {r.ActsCleared} 幕", $"+{r.ActsCleared * EmberMath.PerAct}");
-        if (r.Victory) Row(box, "最终胜利", $"+{EmberMath.Victory}");
-        if (r.FirstWin) Row(box, $"{Talents.CharacterName(r.Character)}首次获胜", $"+{EmberMath.FirstWin}");
+        Row(box, $"爬了 {r.Floors} 层", $"+{r.Floors * EmberMath.PerFloor}", icon: GameAssets.ScoreFloor);
+        Row(box, $"击败精英 {r.Elites} 个", $"+{r.Elites * EmberMath.PerElite}", icon: GameAssets.ScoreElite);
+        Row(box, $"击败 Boss {r.Bosses} 个", $"+{r.Bosses * EmberMath.PerBoss}", icon: GameAssets.ScoreBoss);
+        Row(box, $"通关 {r.ActsCleared} 幕", $"+{r.ActsCleared * EmberMath.PerAct}", icon: "atlas:top_bar/top_bar_map");
+        if (r.Victory) Row(box, "最终胜利", $"+{EmberMath.Victory}", glyph: "crown");
+        if (r.FirstWin) Row(box, $"{Talents.CharacterName(r.Character)}首次获胜", $"+{EmberMath.FirstWin}", glyph: "star");
         Row(box, "小计", r.BaseTotal.ToString(), Pal.Cream);
-        Row(box, $"进阶 {r.Ascension}", $"×{1 + 0.1 * r.Ascension:0.0}");
-        if (!r.TalentsOn) Row(box, $"纯净奖励（{r.OffReason}）", "×1.3");
+        Row(box, $"进阶 {r.Ascension}", $"×{1 + 0.1 * r.Ascension:0.0}", icon: GameAssets.ScoreAscension);
+        if (!r.TalentsOn) Row(box, $"纯净奖励（{r.OffReason}）", "×1.3", glyph: "flame");
         if (r.Abandoned) Row(box, "中途放弃", "×0.5", Pal.Red);
         box.AddChild(Shrink(LgUi.Divider(470, Pal.Bronze)));
         Row(box, "合计", $"+{r.Total}", Pal.GoldBright, 26);
     }
 
-    private static void Row(VBoxContainer box, string label, string value, Color? color = null, int size = 21)
+    private static void Row(VBoxContainer box, string label, string value, Color? color = null, int size = 21, string icon = "", string glyph = "")
     {
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 10);
+        // 行首小图标：优先用游戏结算画面自己的图标，没有就画一个
+        var holder = new Control { CustomMinimumSize = new Vector2(30, 30), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var tex = GameAssets.Icon(icon);
+        if (tex != null)
+        {
+            var rect = new TextureRect
+            {
+                Texture = tex,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Size = new Vector2(30, 30),
+            };
+            holder.AddChild(rect);
+        }
+        else if (glyph.Length > 0)
+        {
+            var g = Glyphs.Icon(glyph, 26, Pal.Gold, 1.6f);
+            g.Position = new Vector2(2, 2);
+            holder.AddChild(g);
+        }
+
+        row.AddChild(holder);
         var l = LgUi.Para(label, size, Pal.Cream);
         row.AddChild(l);
         var val = LgUi.Txt(value, size, color ?? Pal.Gold, true);
