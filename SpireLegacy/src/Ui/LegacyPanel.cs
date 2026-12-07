@@ -74,8 +74,8 @@ internal static class LegacyPanel
         stage.AddChild(_body);
 
         var card = new PanelContainer { Position = CardRect.Position, Size = CardRect.Size };
-        card.AddThemeStyleboxOverride("panel", LgUi.Frame(Pal.Panel, Pal.Bronze, 30));
-        LgUi.Ornament(card);
+        card.AddThemeStyleboxOverride("panel", Skin.Panel(34));
+        if (!Skin.HasTextures) LgUi.Ornament(card);
         _detail = new VBoxContainer();
         _detail.AddThemeConstantOverride("separation", 10);
         card.AddChild(_detail);
@@ -87,8 +87,9 @@ internal static class LegacyPanel
         hint.Size = new Vector2(1320, 30);
         stage.AddChild(hint);
 
-        var reset = LgUi.Btn("重置天赋", ShowResetConfirm, 21, 180, 50);
-        reset.Position = new Vector2(1670, 982);
+        var reset = LgUi.Btn("重置天赋", ShowResetConfirm, 21, 196, 64);
+        Skin.Apply(reset, Skin.ButtonKind.Cancel);
+        reset.Position = new Vector2(1640, 978);
         stage.AddChild(reset);
 
         LgUi.BackButton(stage, () => Close(), new Vector2(56, 978));
@@ -167,14 +168,15 @@ internal static class LegacyPanel
     {
         var head = new VBoxContainer
         {
-            Position = new Vector2(560, 24),
-            Size = new Vector2(800, 150),
+            Position = new Vector2(560, 14),
+            Size = new Vector2(800, 170),
             Alignment = BoxContainer.AlignmentMode.Begin,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        head.AddThemeConstantOverride("separation", 2);
-        var title = LgUi.Txt("传  承", 66, Pal.GoldBright, true, 10);
-        title.HorizontalAlignment = Godot.HorizontalAlignment.Center;
+        head.AddThemeConstantOverride("separation", 0);
+        // 标题写在游戏奖励画面的羊皮纸横幅上
+        var title = Skin.Banner("传  承", 54, new Vector2(660, 118));
+        title.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         title.MouseFilter = Control.MouseFilterEnum.Stop;
         title.GuiInput += e =>
         {
@@ -184,9 +186,6 @@ internal static class LegacyPanel
         var sub = LgUi.Txt("以余烬点亮永久天赋", 21, Pal.Dim);
         sub.HorizontalAlignment = Godot.HorizontalAlignment.Center;
         head.AddChild(sub);
-        var div = LgUi.Divider(560);
-        div.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
-        head.AddChild(div);
         stage.AddChild(head);
 
         var embers = new HBoxContainer
@@ -226,12 +225,12 @@ internal static class LegacyPanel
                     Rebuild();
                     AnimateEmbers(before, LegacyStore.Data.Embers);
                 });
-            }, 18, 130, 44);
+            }, 18, 150, 58);
             test.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             row.AddChild(test);
         }
 
-        var flame = Glyphs.Icon("flame", 64, Pal.Ember);
+        var flame = Skin.EmberIcon(64);
         flame.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         row.AddChild(flame);
         var col = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
@@ -275,17 +274,32 @@ internal static class LegacyPanel
 
     private static Button Tab(string text, bool selected, Action onPressed)
     {
-        var b = LgUi.Btn(text, onPressed, 26, 200, 60);
-        if (selected)
+        var b = LgUi.Btn(text, onPressed, 26, 210, 64);
+        MarkSelected(b, selected);
+        return b;
+    }
+
+    /// <summary>选中的标签/角色：叠一圈游戏标签的金色描边；没有游戏图时换成金边底色。</summary>
+    private static void MarkSelected(Button b, bool selected)
+    {
+        if (!selected)
         {
-            var box = LgUi.ButtonBox(new Color(0.3f, 0.19f, 0.08f, 0.98f), Pal.GoldBright);
-            box.BorderWidthBottom = 4;
-            b.AddThemeStyleboxOverride("normal", box);
-            b.AddThemeStyleboxOverride("hover", box);
-            b.AddThemeColorOverride("font_color", Pal.GoldBright);
+            if (Skin.HasTextures) b.Modulate = new Color(0.82f, 0.82f, 0.85f);
+            return;
         }
 
-        return b;
+        b.AddThemeColorOverride("font_color", Pal.GoldBright);
+        b.AddThemeColorOverride("font_hover_color", Pal.GoldBright);
+        if (Skin.HasTextures)
+        {
+            Skin.AddSelectedStroke(b);
+            return;
+        }
+
+        var box = LgUi.ButtonBox(new Color(0.3f, 0.19f, 0.08f, 0.98f), Pal.GoldBright);
+        box.BorderWidthBottom = 4;
+        b.AddThemeStyleboxOverride("normal", box);
+        b.AddThemeStyleboxOverride("hover", box);
     }
 
     private static void SwitchTab(bool charTab, bool gallery)
@@ -341,7 +355,7 @@ internal static class LegacyPanel
         body.AddChild(row);
 
         var listPanel = new PanelContainer { CustomMinimumSize = new Vector2(300, 0), SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        listPanel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.055f, 0.06f, 0.078f, 0.97f), Pal.A(Pal.Bronze, 0.6f), 16, 6, 1));
+        listPanel.AddThemeStyleboxOverride("panel", Skin.Panel(22));
         var list = new VBoxContainer();
         list.AddThemeConstantOverride("separation", 10);
         listPanel.AddChild(list);
@@ -370,7 +384,7 @@ internal static class LegacyPanel
     private static (PanelContainer Panel, VBoxContainer Content) Column(string title, string subtitle)
     {
         var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.055f, 0.06f, 0.078f, 0.97f), Pal.A(Pal.Bronze, 0.6f), 14, 6, 1));
+        panel.AddThemeStyleboxOverride("panel", Skin.Panel(20));
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 2);
         panel.AddChild(v);
@@ -399,12 +413,7 @@ internal static class LegacyPanel
             _message = "";
             LgUi.Defer(Rebuild);
         }, 20, 0, 82);
-        if (selected)
-        {
-            var box = LgUi.ButtonBox(new Color(0.3f, 0.19f, 0.08f, 0.98f), Pal.GoldBright);
-            b.AddThemeStyleboxOverride("normal", box);
-            b.AddThemeStyleboxOverride("hover", box);
-        }
+        MarkSelected(b, selected);
 
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         row.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -601,7 +610,7 @@ internal static class LegacyPanel
         NodeView.StateOf(t, data.Levels, out var lv, out var reason);
 
         var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 100 };
-        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.045f, 0.045f, 0.06f, 0.97f), Pal.Bronze, 16, 5));
+        panel.AddThemeStyleboxOverride("panel", Skin.Tip(22, 16));
         var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         box.AddThemeConstantOverride("separation", 4);
         panel.AddChild(box);
@@ -756,7 +765,7 @@ internal static class LegacyPanel
             var costRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
             costRow.AddThemeConstantOverride("separation", 8);
             costRow.AddChild(LgUi.Txt("花费", 20, Pal.Dim));
-            var fl = Glyphs.Icon("flame", 30, Pal.Ember);
+            var fl = Skin.EmberIcon(32);
             fl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             costRow.AddChild(fl);
             costRow.AddChild(LgUi.Txt(cost.ToString(), 30, data.Embers >= cost ? Pal.Ember : Pal.Red, true, 6));
@@ -817,7 +826,7 @@ internal static class LegacyPanel
     private static void BuildGalleryPage(Control body)
     {
         var panel = new PanelContainer { Size = body.Size };
-        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.055f, 0.06f, 0.078f, 0.97f), Pal.A(Pal.Bronze, 0.6f), 14, 6, 1));
+        panel.AddThemeStyleboxOverride("panel", Skin.Panel(20));
         body.AddChild(panel);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         panel.AddChild(scroll);
@@ -964,9 +973,9 @@ internal static class LegacyPanel
         var modal = new Control { Size = new Vector2(StageW, StageH), MouseFilter = Control.MouseFilterEnum.Stop, ZIndex = 200 };
         var dim = new ColorRect { Color = new Color(0, 0, 0, 0.6f), Size = new Vector2(StageW, StageH), MouseFilter = Control.MouseFilterEnum.Stop };
         modal.AddChild(dim);
-        var panel = new PanelContainer { Position = new Vector2(630, 360), Size = new Vector2(660, 0) };
-        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(Pal.Panel, Pal.Gold, 34));
-        LgUi.Ornament(panel);
+        var panel = new PanelContainer { Position = new Vector2(600, 300), Size = new Vector2(720, 0) };
+        panel.AddThemeStyleboxOverride("panel", Skin.Popup(72, 60));
+        if (!Skin.HasTextures) LgUi.Ornament(panel);
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 16);
         panel.AddChild(v);
@@ -992,10 +1001,13 @@ internal static class LegacyPanel
                     Rebuild();
                     AnimateEmbers(before, LegacyStore.Data.Embers);
                 });
-            }, 24, 210, 60, primary: true));
+            }, 24, 220, 70));
+            Skin.Apply((Button)buttons.GetChild(buttons.GetChildCount() - 1), Skin.ButtonKind.Confirm);
         }
 
-        buttons.AddChild(LgUi.Btn(spent > 0 ? "取消" : "好", CloseModal, 24, 170, 60));
+        var close = LgUi.Btn(spent > 0 ? "取消" : "好", CloseModal, 24, 190, 70);
+        Skin.Apply(close, spent > 0 ? Skin.ButtonKind.Cancel : Skin.ButtonKind.Confirm);
+        buttons.AddChild(close);
         v.AddChild(buttons);
         modal.AddChild(panel);
         stage.AddChild(modal);

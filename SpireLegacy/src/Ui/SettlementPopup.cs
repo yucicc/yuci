@@ -46,21 +46,22 @@ internal static class SettlementPopup
         panel.OffsetRight = 380;
         panel.OffsetTop = 56;
         panel.GrowHorizontal = Control.GrowDirection.Both;
-        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.05f, 0.05f, 0.065f, 0.97f), Pal.Bronze, 30));
-        LgUi.Ornament(panel);
+        panel.AddThemeStyleboxOverride("panel", Skin.Panel(36));
+        if (!Skin.HasTextures) LgUi.Ornament(panel);
         root.AddChild(panel);
 
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 10);
         panel.AddChild(v);
 
-        v.AddChild(Center(LgUi.Txt("尖塔传承 · 余烬结算", 24, Pal.Gold, true)));
-        v.AddChild(Shrink(LgUi.Divider(470)));
+        // 标题写在游戏奖励画面的羊皮纸横幅上
+        v.AddChild(Shrink(Skin.Banner("余烬结算", 34, new Vector2(520, 94))));
+        v.AddChild(Center(LgUi.Txt("尖塔传承", 18, Pal.Dim)));
 
         // 主角：火焰 + 涨上去的数字
         var hero = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         hero.AddThemeConstantOverride("separation", 18);
-        var flame = Glyphs.Icon("flame", 88, Pal.Ember);
+        var flame = Skin.EmberIcon(88);
         flame.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         hero.AddChild(flame);
         var heroCol = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -95,9 +96,11 @@ internal static class SettlementPopup
         {
             details.Visible = !details.Visible;
             if (toggle != null) toggle.Text = details.Visible ? "收起明细" : "查看明细";
-        }, 22, 180, 54);
+        }, 22, 196, 64);
         buttons.AddChild(toggle);
-        buttons.AddChild(LgUi.Btn("好", Close, 22, 150, 54, primary: true));
+        var ok = LgUi.Btn("好", Close, 22, 160, 64);
+        Skin.Apply(ok, Skin.ButtonKind.Confirm);
+        buttons.AddChild(ok);
         v.AddChild(buttons);
 
         layer.AddChild(root);
@@ -149,11 +152,11 @@ internal static class SettlementPopup
         Row(box, $"击败精英 {r.Elites} 个", $"+{r.Elites * EmberMath.PerElite}", icon: GameAssets.ScoreElite);
         Row(box, $"击败 Boss {r.Bosses} 个", $"+{r.Bosses * EmberMath.PerBoss}", icon: GameAssets.ScoreBoss);
         Row(box, $"通关 {r.ActsCleared} 幕", $"+{r.ActsCleared * EmberMath.PerAct}", icon: "atlas:top_bar/top_bar_map");
-        if (r.Victory) Row(box, "最终胜利", $"+{EmberMath.Victory}", glyph: "crown");
-        if (r.FirstWin) Row(box, $"{Talents.CharacterName(r.Character)}首次获胜", $"+{EmberMath.FirstWin}", glyph: "star");
+        if (r.Victory) Row(box, "最终胜利", $"+{EmberMath.Victory}", icon: "ui:game_over_screen/badge_gold", glyph: "crown");
+        if (r.FirstWin) Row(box, $"{Talents.CharacterName(r.Character)}首次获胜", $"+{EmberMath.FirstWin}", icon: "ui:game_over_screen/badge_perfect", glyph: "star");
         Row(box, "小计", r.BaseTotal.ToString(), Pal.Cream);
         Row(box, $"进阶 {r.Ascension}", $"×{1 + 0.1 * r.Ascension:0.0}", icon: GameAssets.ScoreAscension);
-        if (!r.TalentsOn) Row(box, $"纯净奖励（{r.OffReason}）", "×1.3", glyph: "flame");
+        if (!r.TalentsOn) Row(box, $"纯净奖励（{r.OffReason}）", "×1.3", icon: "atlas:scrollbar_train_large", glyph: "gem");
         if (r.Abandoned) Row(box, "中途放弃", "×0.5", Pal.Red);
         box.AddChild(Shrink(LgUi.Divider(470, Pal.Bronze)));
         Row(box, "合计", $"+{r.Total}", Pal.GoldBright, 26);

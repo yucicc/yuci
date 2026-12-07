@@ -257,6 +257,8 @@ internal static class LgUi
             b.AddThemeColorOverride("font_color", Pal.GoldBright);
         }
 
+        // 有游戏的按钮底图就用游戏的（青色长条 / 深青色标签），没有就保留上面画的样式
+        Skin.Apply(b, primary ? Skin.ButtonKind.Primary : Skin.ButtonKind.Normal);
         b.Pressed += () => ModEntry.Safe("button", onPressed);
         b.MouseEntered += () => Pop(b, 1.03f);
         b.MouseExited += () => Pop(b, 1f);
@@ -378,27 +380,13 @@ internal static class LgUi
             layer.AddChild(_toasts);
         }
 
+        // 提示条用游戏悬停提示的底图
         var banner = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        var sb = new StyleBoxFlat
-        {
-            BgColor = new Color(0.045f, 0.045f, 0.06f, 0.94f),
-            BorderColor = Pal.A(Pal.Gold, 0.85f),
-            ShadowColor = new Color(0, 0, 0, 0.5f),
-            ShadowSize = 12,
-        };
-        sb.BorderWidthTop = 2;
-        sb.BorderWidthBottom = 2;
-        sb.SetCornerRadiusAll(3);
-        sb.ContentMarginLeft = 20;
-        sb.ContentMarginRight = 26;
-        sb.ContentMarginTop = 12;
-        sb.ContentMarginBottom = 12;
-        banner.AddThemeStyleboxOverride("panel", sb);
-        Ornament(banner, Pal.Gold, 4);
+        banner.AddThemeStyleboxOverride("panel", Skin.Tip(22, 14));
 
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", 14);
-        var flame = Glyphs.Icon("flame", 34, Pal.Ember);
+        var flame = Skin.EmberIcon(36);
         flame.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         row.AddChild(flame);
         var label = Para(text, 22, Pal.Cream);

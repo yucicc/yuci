@@ -34,13 +34,13 @@ internal static class CharSelectToggle
         panel.OffsetRight = -36;
         panel.OffsetTop = 30;
         panel.GrowHorizontal = Control.GrowDirection.Begin;
-        panel.AddThemeStyleboxOverride("panel", LgUi.Frame(new Color(0.05f, 0.05f, 0.065f, 0.94f), Pal.Bronze, 16));
-        LgUi.Ornament(panel, Pal.Gold, 6);
+        // 底图用游戏悬停提示的面板
+        panel.AddThemeStyleboxOverride("panel", Skin.Tip(22, 16));
 
         var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", 14);
         panel.AddChild(row);
-        var flame = Glyphs.Icon("flame", 46, Pal.Ember);
+        var flame = Skin.EmberIcon(50);
         flame.Name = "Flame";
         flame.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         row.AddChild(flame);
@@ -54,15 +54,26 @@ internal static class CharSelectToggle
         col.AddChild(state);
         row.AddChild(col);
 
-        var sw = new Control
+        // 开关：优先用游戏自己的勾选框；借不到就画一个拨动开关
+        var check = Skin.Checkbox(LegacyStore.Data.EnabledForNextRun, 54);
+        if (check != null)
         {
-            Name = "Switch",
-            CustomMinimumSize = new Vector2(86, 40),
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        sw.Draw += () => DrawSwitch(sw, LegacyStore.Data.EnabledForNextRun);
-        row.AddChild(sw);
+            check.Name = "Check";
+            check.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            row.AddChild(check);
+        }
+        else
+        {
+            var sw = new Control
+            {
+                Name = "Switch",
+                CustomMinimumSize = new Vector2(86, 40),
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            sw.Draw += () => DrawSwitch(sw, LegacyStore.Data.EnabledForNextRun);
+            row.AddChild(sw);
+        }
 
         panel.GuiInput += e =>
         {
@@ -96,6 +107,8 @@ internal static class CharSelectToggle
 
         if (panel.FindChild("Flame", true, false) is Control flame) flame.Modulate = on ? Colors.White : new Color(1, 1, 1, 0.35f);
         (panel.FindChild("Switch", true, false) as Control)?.QueueRedraw();
+        if (panel.FindChild("Check", true, false) is TextureRect check)
+            check.Texture = GameAssets.Icon(on ? Skin.TickedTex : Skin.UntickedTex);
         panel.TooltipText = on
             ? "开启：开局获得已学天赋的加成。\n关闭后这一局不吃天赋，结算余烬 +30%。\n每日挑战、Blitz、Dread、自定义和联机里会自动关闭。"
             : "关闭：这一局不吃天赋，结算余烬 +30%。\n再点一次重新开启。";

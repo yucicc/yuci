@@ -49,3 +49,5 @@ global using Transform2D = Godot.Transform2D;
 global using Colors = Godot.Colors;
 global using CanvasItem = Godot.CanvasItem;
 global using GridContainer = Godot.GridContainer;
+global using NinePatchRect = Godot.NinePatchRect;
+global using StyleBoxTexture = Godot.StyleBoxTexture;

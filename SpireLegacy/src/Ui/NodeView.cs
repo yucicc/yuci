@@ -132,7 +132,8 @@ internal sealed class NodeView
                 break;
             default:
                 var cost = t.Costs[lv];
-                var fl = Glyphs.Icon("flame", 16, canBuyNext ? Pal.Ember : Pal.Dim, 1.3f);
+                var fl = Skin.EmberIcon(18);
+                if (!canBuyNext) fl.Modulate = new Color(0.6f, 0.6f, 0.6f, 0.8f);
                 fl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
                 sub.AddChild(fl);
                 sub.AddChild(LgUi.Txt(cost.ToString(), 16, canBuyNext ? Pal.Ember : Pal.Dim, true, 3));
