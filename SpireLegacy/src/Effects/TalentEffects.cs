@@ -33,6 +33,7 @@ internal static class TalentEffects
     private static bool _firstStrikeActive;
     private static int _burnoutCount;
     private static bool _harmonyThisTurn;
+    private static int _melodiesSeen;
 
     public static void OnCombatSetUp()
     {
@@ -45,12 +46,14 @@ internal static class TalentEffects
         _firstStrikeActive = false;
         _burnoutCount = 0;
         _harmonyThisTurn = false;
+        _melodiesSeen = 0;
     }
 
     /// <summary>玩家回合开始（firstTurn = 这场战斗的第一个回合，用来做“战斗开始时”的效果）。</summary>
     public static void OnPlayerTurnStart(bool firstTurn)
     {
         _harmonyThisTurn = false;
+        _melodiesSeen = 0;
         if (Rec == null) return;
         LgUi.Delay(0.35, () => TaskHelper.RunSafely(ModEntry.SafeAsync("turn start talents", () => TurnStartAsync(firstTurn))));
     }
@@ -148,7 +151,7 @@ internal static class TalentEffects
     private static readonly HashSet<string> Noted = new();
 
     /// <summary>每种效果第一次触发时写一条日志，方便核对。</summary>
-    private static void Note(string text)
+    internal static void Note(string text)
     {
         if (Noted.Add(text)) ModEntry.Log.Info("Talent fired: " + text);
     }
@@ -168,8 +171,10 @@ internal static class TalentEffects
         var hooks = typeof(Hook).GetMethods(Dyn.Statics).Where(m => !m.ContainsGenericParameters).ToList();
 
         Attach(harmony, hooks, "伤害加成（飞刀/王权/生死与共）", m => m.Name == "ModifyDamage", dec: OnModifyDamage);
-        Attach(harmony, hooks, "篝火回血（喘息）", m => m.Name == "ModifyHealAmount", dec: OnModifyHeal);
-        Attach(harmony, hooks, "能力变化（余音/和声/失而复得/浓毒）", m => m.Name == "AfterPowerAmountChanged", task: OnPowerChanged);
+        Attach(harmony, hooks, "篝火回血（喘息）", m => m.Name is "ModifyRestSiteHealAmount" or "ModifyHealAmount", dec: OnModifyHeal);
+        Attach(harmony, hooks, "能力变化（余音/和声/浓毒）", m => m.Name == "AfterPowerAmountChanged", task: OnPowerChanged);
+        Attach(harmony, hooks, "出牌（余音/和声：旋律）", m => m.Name == "AfterCardPlayed", task: OnCardPlayed);
+        _arrowHookFound = Attach(harmony, hooks, "拔出箭矢（失而复得）", m => m.Name == "AfterArrowDislodged", task: OnArrowDislodged);
         Attach(harmony, hooks, "受到伤害（浴血）", m => m.Name == "AfterDamageReceived", task: OnDamageReceived);
         // 只认“会不会死”这类判断（不能碰到“要不要播死亡动画”之类的方法）
         var deathName = new System.Text.RegularExpressions.Regex("^Should(Prevent)?(Creature)?(Die|Death)(Late|Early)?$");
@@ -179,22 +184,41 @@ internal static class TalentEffects
                  (m.Name.Contains("Merchant") || m.Name.Contains("Price") || m.Name.Contains("Removal")) &&
                  !NameHasAny(m.Name, "Count", "Odds", "Rarity", "Chance", "Number"),
             dec: OnPrice, integer: (mb, a, r) => (int)OnPrice(mb, a, r));
-        Attach(harmony, hooks, "卡牌奖励选项数（慧眼）",
-            m => m.Name.StartsWith("Modify", StringComparison.Ordinal) && m.Name.Contains("CardReward") &&
-                 NameHasAny(m.Name, "Count", "Option", "Number", "Size") && !NameHasAny(m.Name, "Rarity", "Upgrade", "Odds"),
-            dec: OnCardRewardCount, integer: (mb, a, r) => (int)OnCardRewardCount(mb, a, r));
-        Attach(harmony, hooks, "跳过卡牌奖励（取舍）",
-            m => m.Name.StartsWith("After", StringComparison.Ordinal) && m.Name.Contains("Skip"), task: OnRewardSkipped);
         Attach(harmony, hooks, "消耗（焚尽）",
             m => m.Name.StartsWith("After", StringComparison.Ordinal) && NameHasAny(m.Name, "Exhausted", "CardExhaust"), task: OnExhausted);
         Attach(harmony, hooks, "激发充能球（余电）",
             m => m.Name.StartsWith("After", StringComparison.Ordinal) && NameHasAny(m.Name, "Evoked", "OrbEvoke"), task: OnEvoked);
-        Attach(harmony, hooks, "锻造（淬炼）",
-            m => m.Name.StartsWith("Modify", StringComparison.Ordinal) && m.Name.Contains("Forge"),
-            dec: OnForge, integer: (mb, a, r) => (int)OnForge(mb, a, r));
+        Attach(harmony, hooks, "领取奖励（取舍：跳过后又拿牌就退回金币）", m => m.Name == "AfterRewardTaken", task: RewardEffects.OnRewardTaken);
+        PatchForge(harmony);
+        RewardEffects.Install(harmony);
     }
 
-    private static void Attach(
+    /// <summary>淬炼：游戏没有“修改锻造数值”的钩子，直接在“锻造”这个动作开始前改数值。</summary>
+    private static void PatchForge(Harmony harmony)
+    {
+        var done = new List<string>();
+        var forge = Dyn.GameAssembly.GetType("MegaCrit.Sts2.Core.Commands.ForgeCmd") ?? Dyn.GameType("ForgeCmd");
+        var prefix = new HarmonyMethod(typeof(TalentEffects).GetMethod(nameof(ForgePrefix), Dyn.Statics));
+        foreach (var m in forge?.GetMethods(Dyn.Statics).Where(m => m.Name == "Forge" &&
+                     m.GetParameters().Any(p => p.Name == "amount" && p.ParameterType == typeof(decimal))) ?? Enumerable.Empty<MethodInfo>())
+        {
+            try
+            {
+                harmony.Patch(m, prefix: prefix);
+                done.Add("ForgeCmd." + Dyn.Describe(m));
+            }
+            catch (Exception e)
+            {
+                ModEntry.Log.Warn($"Patching ForgeCmd.Forge failed: {e.GetBaseException().Message}");
+            }
+        }
+
+        ModEntry.Log.Info(done.Count > 0
+            ? $"Talent hook 锻造（淬炼）: {string.Join("; ", done)}"
+            : "Talent hook 锻造（淬炼）: NOT FOUND in this game version");
+    }
+
+    private static bool Attach(
         Harmony harmony,
         List<MethodInfo> hooks,
         string what,
@@ -245,6 +269,7 @@ internal static class TalentEffects
         ModEntry.Log.Info(attached.Count > 0
             ? $"Talent hook {what}: {string.Join("; ", attached)}"
             : $"Talent hook {what}: NOT FOUND in this game version");
+        return attached.Count > 0;
     }
 
     private static bool NameHasAny(string name, params string[] parts) => parts.Any(p => name.Contains(p, StringComparison.Ordinal));
@@ -378,17 +403,16 @@ internal static class TalentEffects
         return result + bonus;
     }
 
-    /// <summary>喘息：在篝火休息时（大额回血）多回复 5%/10% 最大生命。</summary>
+    /// <summary>喘息：在篝火休息时多回复 5%/10% 最大生命。</summary>
     private static decimal OnModifyHeal(MethodBase m, object?[] args, decimal result)
     {
         var lv = Lv("body.breather");
-        if (lv <= 0 || Compat.InCombat()) return result;
+        if (lv <= 0 || result <= 0 || Compat.InCombat()) return result;
         var me = Me();
         if (me == null || !ReferenceEquals(Dyn.ArgOf<Creature>(args), me)) return result;
-        var state = RunFlow.LiveState();
-        if (Compat.RoomKind(Compat.Prop(state, "CurrentRoom")) != "RestSite") return result;
         decimal max = me.MaxHp;
-        if (result < max * 0.2m) return result; // 只加在“休息”这种大额回血上
+        // 游戏专门算“篝火休息回多少血”的钩子可以直接用；通用的回血钩子只认篝火里的大额回血
+        if (m.Name != "ModifyRestSiteHealAmount" && (RunFlow.RoomKindNow() != "RestSite" || result < max * 0.2m)) return result;
         var extra = Math.Round(max * 0.05m * lv, MidpointRounding.AwayFromZero);
         Note($"喘息：休息多回复 {extra}");
         return result + extra;
@@ -434,29 +458,6 @@ internal static class TalentEffects
         return Math.Round(result * (1 - 0.05m * lv), MidpointRounding.AwayFromZero);
     }
 
-    /// <summary>慧眼：Boss 战后的卡牌奖励多 1 个选项。</summary>
-    private static decimal OnCardRewardCount(MethodBase m, object?[] args, decimal result)
-    {
-        if (Lv("mind.keeneye") <= 0) return result;
-        var state = RunFlow.LiveState();
-        if (Compat.RoomKind(Compat.Prop(state, "CurrentRoom")) != "Boss") return result;
-        Note("慧眼：Boss 卡牌奖励 +1 选项");
-        return result + 1;
-    }
-
-    /// <summary>取舍：跳过卡牌奖励时获得 15 金币。</summary>
-    private static Func<Task>? OnRewardSkipped(MethodBase m, object?[] args)
-    {
-        if (Lv("mind.tradeoff") <= 0 || !m.Name.Contains("Card")) return null;
-        var player = MyPlayer();
-        if (player == null) return null;
-        return async () =>
-        {
-            await Cmds.Gold(player, 15);
-            LgUi.Toast("传承·取舍：跳过卡牌奖励，获得 15 金币");
-        };
-    }
-
     /// <summary>焚尽：每消耗 1 张牌获得 2 点格挡，每场最多 5 次。</summary>
     private static Func<Task>? OnExhausted(MethodBase m, object?[] args)
     {
@@ -481,13 +482,20 @@ internal static class TalentEffects
         return () => Cmds.Draw(player, 1);
     }
 
-    /// <summary>淬炼：每场战斗第一次锻造时多锻造 3 点。</summary>
-    private static decimal OnForge(MethodBase m, object?[] args, decimal result)
+    /// <summary>淬炼：每场战斗第一次锻造时多锻造 3 点（在游戏的“锻造”动作开始前改数值）。</summary>
+    private static void ForgePrefix(ref decimal amount)
     {
-        if (!Has("Regent", "temper") || _temperUsed || result <= 0) return result;
-        _temperUsed = true;
-        Note("淬炼：第一次锻造 +3");
-        return result + 3;
+        try
+        {
+            if (!Has("Regent", "temper") || _temperUsed || amount <= 0 || !Compat.InCombat()) return;
+            _temperUsed = true;
+            amount += 3;
+            Note("淬炼：第一次锻造 +3");
+        }
+        catch (Exception e)
+        {
+            ModEntry.Log.Error($"Temper failed: {e}");
+        }
     }
 
     // ---- 能力变化：愚者的旋律/箭矢、静默的中毒 ----
@@ -516,24 +524,10 @@ internal static class TalentEffects
         Func<Task>? work = null;
 
         if (ReferenceEquals(owner, me) && amount > 0 && MelodyPowers.Contains(name))
-        {
-            if (Has("Fool", "echo") && !_echoUsed)
-            {
-                _echoUsed = true;
-                Note("余音：第一次旋律抽 1 张");
-                work = Combine(work, () => Cmds.Draw(player, 1));
-            }
+            work = MelodyWork(player, me);
 
-            if (Has("Fool", "harmony") && !_harmonyThisTurn)
-            {
-                _harmonyThisTurn = true;
-                Note("和声：本回合第一次旋律得 3 格挡");
-                work = Combine(work, () => Cmds.Block(me, 3));
-            }
-        }
-
-        // 箭矢被拔出：敌人身上的“穿刺”减少
-        if (name == "ImpaledPower" && amount < 0 && !ReferenceEquals(owner, me) && Has("Fool", "recovered") && !_recoveredUsed)
+        // 箭矢被拔出：敌人身上的“穿刺”减少（只在游戏没有“拔出箭矢”事件时用这个办法）
+        if (!_arrowHookFound && name == "ImpaledPower" && amount < 0 && !ReferenceEquals(owner, me) && Has("Fool", "recovered") && !_recoveredUsed)
         {
             _recoveredUsed = true;
             Note("失而复得：第一次拔出箭矢 +1 能量");
@@ -550,6 +544,74 @@ internal static class TalentEffects
         }
 
         return work;
+    }
+
+    /// <summary>旋律（余音：每场第一次；和声：每回合第一次）。两种判断方式共用，标记保证不会重复生效。</summary>
+    private static Func<Task>? MelodyWork(Player player, Creature me)
+    {
+        Func<Task>? work = null;
+        if (Has("Fool", "echo") && !_echoUsed)
+        {
+            _echoUsed = true;
+            Note("余音：第一次旋律抽 1 张");
+            work = Combine(work, () => Cmds.Draw(player, 1));
+        }
+
+        if (Has("Fool", "harmony") && !_harmonyThisTurn)
+        {
+            _harmonyThisTurn = true;
+            Note("和声：本回合第一次旋律得 3 格挡");
+            work = Combine(work, () => Cmds.Block(me, 3));
+        }
+
+        return work;
+    }
+
+    private static Type? _melodyCmd;
+    private static bool _melodyBroken;
+    private static readonly HashSet<int> MelodyCountsLogged = new();
+
+    /// <summary>
+    /// 愚者每打出一张牌：问游戏“这回合奏了几段旋律”（游戏自己的 MelodyCmd.MelodiesThisTurn），
+    /// 比上次多了就算获得了旋律。放在出牌处理完之后再问，保证游戏已经记上这张牌。
+    /// </summary>
+    private static Func<Task>? OnCardPlayed(MethodBase m, object?[] args)
+    {
+        if (_melodyBroken || Rec?.Character != "Fool" || !(Has("Fool", "echo") || Has("Fool", "harmony"))) return null;
+        if (_echoUsed && _harmonyThisTurn) return null;
+        var player = MyPlayer();
+        var me = player?.Creature;
+        if (player == null || me == null) return null;
+        return async () =>
+        {
+            _melodyCmd ??= Dyn.GameAssembly.GetType("MegaCrit.Sts2.Core.Commands.MelodyCmd") ?? Dyn.GameType("MelodyCmd");
+            var r = Dyn.Call(_melodyCmd, "MelodiesThisTurn", new object?[] { player });
+            if (r is not int n)
+            {
+                _melodyBroken = true;
+                ModEntry.Log.Warn("Melody count is not available; echo/harmony fall back to power changes");
+                return;
+            }
+
+            if (n <= _melodiesSeen) return;
+            if (MelodyCountsLogged.Add(n)) ModEntry.Log.Info($"Fool melodies this turn: {n}");
+            _melodiesSeen = n;
+            var work = MelodyWork(player, me);
+            if (work != null) await work();
+        };
+    }
+
+    private static bool _arrowHookFound;
+
+    /// <summary>失而复得：每场战斗第一次拔出箭矢时，获得 1 点能量（游戏的“拔出箭矢”事件）。</summary>
+    private static Func<Task>? OnArrowDislodged(MethodBase m, object?[] args)
+    {
+        if (!Has("Fool", "recovered") || _recoveredUsed) return null;
+        var player = MyPlayer();
+        if (player == null) return null;
+        _recoveredUsed = true;
+        Note("失而复得：第一次拔出箭矢 +1 能量");
+        return () => Cmds.Energy(player, 1);
     }
 
     /// <summary>浴血：每场战斗第一次因自己的牌失去生命时，获得 2 点力量。</summary>

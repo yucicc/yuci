@@ -251,7 +251,7 @@ internal static class Talents
             // ===== 智识（共 1260） =====
             new()
             {
-                Id = "mind.rethink", Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
+                Id = "mind.rethink", Implemented = true, Experimental = true, Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
                 Costs = new[] { 80, 200 },
                 Effects = new[] { "每幕可刷新卡牌奖励 1 次", "每幕可刷新卡牌奖励 2 次" },
             },

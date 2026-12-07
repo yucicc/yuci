@@ -43,6 +43,12 @@ public sealed class ActiveRunRecord
     /// <summary>老主顾的赠品（每局第一次进商店）已经领过了。</summary>
     public bool PatronUsed { get; set; }
 
+    /// <summary>再想想：记次数的是第几幕（换幕后次数重新算）。</summary>
+    public int RethinkAct { get; set; } = -1;
+
+    /// <summary>再想想：这一幕已经刷新了几次卡牌奖励。</summary>
+    public int RethinkUsed { get; set; }
+
     public int Level(string id) => Talents.LevelIn(Levels, id);
 }
 

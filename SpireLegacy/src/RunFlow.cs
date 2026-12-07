@@ -60,6 +60,7 @@ internal static class RunFlow
 
     internal static void OnRoomEntered(AbstractRoom? room)
     {
+        LastRoomKind = Compat.RoomKind(room);
         CombatWatcher.EnsureWired();
         var state = LiveState();
         var rec = Ensure(state);
@@ -80,6 +81,16 @@ internal static class RunFlow
     }
 
     // ---------- 基础信息 ----------
+
+    /// <summary>最近一次进入的房间类型（游戏的“进入房间”通知里记下的）。</summary>
+    internal static string LastRoomKind { get; private set; } = "";
+
+    /// <summary>当前所在房间的类型（Monster / Elite / Boss / Shop / RestSite ……）。</summary>
+    internal static string RoomKindNow()
+    {
+        var kind = Compat.RoomKind(Compat.Prop(LiveState(), "CurrentRoom"));
+        return kind.Length > 0 ? kind : LastRoomKind;
+    }
 
     internal static RunState? LiveState()
     {

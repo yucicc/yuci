@@ -30,7 +30,7 @@ internal static class ApiSurvey
             sb.Append("== Related types ==\n");
             var names = new[]
             {
-                "NCardRewardSelectionScreen", "CardRewardAlternative", "CardReward", "NRewardsScreen", "PlayerCombatState", "OrbQueue",
+                "NCardRewardSelectionScreen", "CardRewardAlternative", "CardReward", "Reward", "NRewardsScreen", "PlayerCombatState", "OrbQueue",
             };
             foreach (var t in names.Select(Dyn.GameType).Where(t => t != null).Cast<Type>()
                          .Concat(Dyn.GameTypes().Where(t => t.Name.StartsWith("Merchant", StringComparison.Ordinal) ||
@@ -50,6 +50,12 @@ internal static class ApiSurvey
                     .Distinct()
                     .Take(60);
                 sb.Append("  ").Append(t.FullName).Append(":\n    ").Append(string.Join("\n    ", members)).Append('\n');
+            }
+
+            sb.Append("== Enums ==\n");
+            foreach (var t in new[] { "PostAlternateCardRewardAction", "CardTag", "GoldLossType", "RoomType" }.Select(Dyn.GameType))
+            {
+                if (t is { IsEnum: true }) sb.Append("  ").Append(t.Name).Append(": ").Append(string.Join(", ", Enum.GetNames(t))).Append('\n');
             }
 
             ModEntry.Log.Info("API survey (for fixing talents that did not attach):\n" + sb);
