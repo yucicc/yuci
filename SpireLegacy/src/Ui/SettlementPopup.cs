@@ -155,7 +155,7 @@ internal static class SettlementPopup
         if (r.Victory) Row(box, "最终胜利", $"+{EmberMath.Victory}", icon: "ui:game_over_screen/badge_gold", glyph: "crown");
         if (r.FirstWin) Row(box, $"{Talents.CharacterName(r.Character)}首次获胜", $"+{EmberMath.FirstWin}", icon: "ui:game_over_screen/badge_perfect", glyph: "star");
         Row(box, "小计", r.BaseTotal.ToString(), Pal.Cream);
-        Row(box, $"进阶 {r.Ascension}", $"×{1 + 0.1 * r.Ascension:0.0}", icon: GameAssets.ScoreAscension);
+        Row(box, $"进阶 {r.Ascension}", $"×{1 + EmberMath.AscensionStep * r.Ascension:0.0#}", icon: GameAssets.ScoreAscension);
         if (!r.TalentsOn) Row(box, $"纯净奖励（{r.OffReason}）", "×1.3", icon: "atlas:scrollbar_train_large", glyph: "gem");
         if (r.Abandoned) Row(box, "中途放弃", "×0.5", Pal.Red);
         box.AddChild(Shrink(LgUi.Divider(470, Pal.Bronze)));

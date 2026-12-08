@@ -114,7 +114,7 @@ internal static class CharSelectToggle
         if (panel.FindChild("Check", true, false) is TextureRect check)
             check.Texture = GameAssets.Icon(on ? Skin.TickedTex : Skin.UntickedTex);
         panel.TooltipText = on
-            ? "开启：开局获得已学天赋的加成。\n关闭后这一局不吃天赋，结算余烬 +30%。\n每日挑战、Blitz、Dread、自定义和联机里会自动关闭。"
+            ? "开启：开局获得已学天赋的加成。\n关闭后这一局不吃天赋，结算余烬 +30%。\n每日挑战、Blitz、Dread、自定义模式里会自动关闭。\n联机时全队都装了同版本 MOD 才生效。"
             : "关闭：这一局不吃天赋，结算余烬 +30%。\n再点一次重新开启。";
     }
 

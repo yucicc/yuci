@@ -75,8 +75,8 @@ internal static class Talents
     public static string Specialty(string ch) => $"char.{ch}.specialty";
 
     // ---- 数值表（下标 = 等级） ----
-    public static readonly int[] ToughHp = { 0, 3, 6, 9 };
-    public static readonly int[] StashGold = { 0, 25, 50, 75 };
+    public static readonly int[] ToughHp = { 0, 2, 4, 6 };
+    public static readonly int[] StashGold = { 0, 15, 30, 45 };
     public static readonly int[] ReviewUpgrades = { 0, 1, 2 };
     public const int SteadyBowAim = 2;
 
@@ -195,7 +195,7 @@ internal static class Talents
             {
                 Id = Tough, Icon = "atlas:top_bar/top_bar_heart", Glyph = "heart", Name = "坚韧", Branch = Branch.Body, Implemented = true,
                 Costs = new[] { 20, 60, 100 },
-                Effects = new[] { "最大生命 +3", "最大生命 +6", "最大生命 +9" },
+                Effects = new[] { "最大生命 +2", "最大生命 +4", "最大生命 +6" },
             },
             new()
             {
@@ -227,7 +227,7 @@ internal static class Talents
             {
                 Id = Stash, Icon = "ui:reward_screen/reward_icon_money", Glyph = "coin", Name = "私房钱", Branch = Branch.Wealth, Implemented = true,
                 Costs = new[] { 20, 60, 100 },
-                Effects = new[] { "开局金币 +25", "开局金币 +50", "开局金币 +75" },
+                Effects = new[] { "开局金币 +15", "开局金币 +30", "开局金币 +45" },
             },
             new()
             {
@@ -292,7 +292,7 @@ internal static class Talents
             ("steadybow", "稳弓", 120, "每场战斗开始时瞄准 +2（初始遗物的 6 层变成 8 层）", "箭矢", true, "bow", "power:AimPower"),
             ("echo", "余音", 160, "每场战斗第一次打出旋律牌时，抽 1 张牌", "旋律", true, "note", "power:EncorePower"),
             ("recovered", "失而复得", 300, "每场战斗第一次拔出箭矢时，获得 1 点能量", "箭矢", true, "arrowback", "power:ArcheryPower"),
-            ("harmony", "和声", 300, "每回合第一次打出旋律牌时，获得 3 点格挡", "旋律", true, "notes", "power:EnsemblePower"));
+            ("harmony", "和声", 300, "每回合第一次打出旋律牌时，获得 2 点格挡", "旋律", true, "notes", "power:EnsemblePower"));
 
         AddCharacter(list, "Ironclad",
             ("boilingblood", "沸血", 120, "战斗结束时多回复 2 点生命（与初始遗物叠加）", "通用", true, "drop", "relic:BurningBlood"),
@@ -303,7 +303,7 @@ internal static class Talents
         AddCharacter(list, "Silent",
             ("thickpoison", "浓毒", 120, "每场战斗第一次让敌人中毒时，额外 +2 层", "中毒", true, "drop", "power:PoisonPower"),
             ("sleeveknife", "袖里刀", 160, "每场战斗开始时，手里多 1 张小刀", "小刀", true, "dagger", "power:InfiniteBladesPower"),
-            ("corrode", "蚀骨", 300, "每回合开始时，已中毒的敌人中毒 +1", "中毒", true, "skull", "power:NoxiousFumesPower"),
+            ("corrode", "蚀骨", 300, "每回合开始时，已中毒的敌人中毒 +1（每场战斗最多 3 次）", "中毒", true, "skull", "power:NoxiousFumesPower"),
             ("flyingknife", "飞刀", 300, "小刀伤害 +1", "小刀", true, "daggers", "power:AccuracyPower"));
 
         AddCharacter(list, "Defect",
@@ -315,14 +315,14 @@ internal static class Talents
         AddCharacter(list, "Regent",
             ("starfire", "星火", 120, "每场战斗开始时星辰 +1", "星辰", true, "star", "power:StarNextTurnPower"),
             ("temper", "淬炼", 160, "每场战斗第一次锻造时，多锻造 3 点", "铸剑", true, "hammer", "power:FurnacePower"),
-            ("undyingstar", "不熄之星", 300, "回合开始时如果没有星辰，获得 1 点", "星辰", true, "sun", "power:ChildOfTheStarsPower"),
-            ("sovereignty", "王权", 300, "君主之刃伤害 +5", "铸剑", true, "crown", "power:SwordSagePower"));
+            ("undyingstar", "不熄之星", 300, "回合开始时如果没有星辰，获得 1 点（每场战斗最多 2 次）", "星辰", true, "sun", "power:ChildOfTheStarsPower"),
+            ("sovereignty", "王权", 300, "君主之刃伤害 +3", "铸剑", true, "crown", "power:SwordSagePower"));
 
         AddCharacter(list, "Necrobinder",
             ("sturdybones", "强健骨架", 120, "每场战斗开始时额外召唤 3，Osty 最大生命 +3", "召唤", true, "bone", "power:CalcifyPower"),
             ("soulresonance", "灵魂共鸣", 160, "每场战斗开始时，手里多 1 张灵魂（0 费，抽 2 张牌）", "灵魂", true, "ghost", "power:SoulboundPower"),
             ("together", "生死与共", 300, "Osty 的攻击伤害 +2", "召唤", true, "link", "power:DieForYouPower"),
-            ("spreadingdoom", "厄运蔓延", 300, "每回合开始时，有灾厄的敌人灾厄 +2", "灾厄", true, "skull", "power:DoomPower"));
+            ("spreadingdoom", "厄运蔓延", 300, "每回合开始时，有灾厄的敌人灾厄 +1", "灾厄", true, "skull", "power:DoomPower"));
 
         return list;
     }

@@ -29,6 +29,8 @@ internal static class TalentEffects
         public bool Harmony;
         public int Burnout;
         public int Melodies;
+        public int Corrode;
+        public int UndyingStar;
     }
 
     private static readonly Dictionary<object, Flags> CombatFlags = new(ReferenceEqualityComparer.Instance);
@@ -132,18 +134,27 @@ internal static class TalentEffects
         }
 
         // 每个回合开始
-        if (Who.Has(p, "Silent", "corrode"))
+        var f = F(p);
+        if (Who.Has(p, "Silent", "corrode") && f.Corrode < 3)
         {
-            foreach (var enemy in Enemies().Where(e => Cmds.HasPower(e, "PoisonPower")).ToList())
-                await Cmds.Power(enemy, "PoisonPower", 1, me);
+            var poisoned = Enemies().Where(e => Cmds.HasPower(e, "PoisonPower")).ToList();
+            if (poisoned.Count > 0)
+            {
+                f.Corrode++;
+                foreach (var enemy in poisoned) await Cmds.Power(enemy, "PoisonPower", 1, me);
+            }
         }
 
-        if (Who.Has(p, "Regent", "undyingstar") && Cmds.Stars(p) == 0) await Cmds.GainStars(p, 1);
+        if (Who.Has(p, "Regent", "undyingstar") && f.UndyingStar < 2 && Cmds.Stars(p) == 0)
+        {
+            f.UndyingStar++;
+            await Cmds.GainStars(p, 1);
+        }
 
         if (Who.Has(p, "Necrobinder", "spreadingdoom"))
         {
             foreach (var enemy in Enemies().Where(e => Cmds.HasPower(e, "DoomPower")).ToList())
-                await Cmds.Power(enemy, "DoomPower", 2, me);
+                await Cmds.Power(enemy, "DoomPower", 1, me);
         }
     }
 
@@ -517,7 +528,7 @@ internal static class TalentEffects
     // 各个效果
     // ======================================================================
 
-    /// <summary>飞刀（小刀 +1）、王权（君主之刃 +5）、生死与共（Osty +2）。按出牌/出手的那名玩家的天赋算。</summary>
+    /// <summary>飞刀（小刀 +1）、王权（君主之刃 +3）、生死与共（Osty +2）。按出牌/出手的那名玩家的天赋算。</summary>
     private static decimal OnModifyDamage(MethodBase m, object?[] args, decimal result)
     {
         if (!AnyTalents) return result;
@@ -533,7 +544,7 @@ internal static class TalentEffects
             {
                 var owner = Who.OfCard(card);
                 if (n == "Shiv" && Who.Has(owner, "Silent", "flyingknife")) bonus += 1;
-                if (n == "SovereignBlade" && Who.Has(owner, "Regent", "sovereignty")) bonus += 5;
+                if (n == "SovereignBlade" && Who.Has(owner, "Regent", "sovereignty")) bonus += 3;
             }
         }
 
@@ -770,8 +781,8 @@ internal static class TalentEffects
         if (Who.Has(p, "Fool", "harmony") && !f.Harmony)
         {
             f.Harmony = true;
-            Note("和声：本回合第一次旋律得 3 格挡");
-            work = Combine(work, () => Cmds.Block(me, 3));
+            Note("和声：本回合第一次旋律得 2 格挡");
+            work = Combine(work, () => Cmds.Block(me, 2));
         }
 
         return work;

@@ -12,7 +12,7 @@ namespace SpireLegacy;
 public static class ModEntry
 {
     public const string ModId = "SpireLegacy";
-    public const string Version = "0.3.0";
+    public const string Version = "0.3.1";
 
     internal static Logger Log { get; } = new(ModId, LogType.Generic);
 
