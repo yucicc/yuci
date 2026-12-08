@@ -47,6 +47,7 @@ internal static class TalentEffects
         _burnoutCount = 0;
         _harmonyThisTurn = false;
         _melodiesSeen = 0;
+        _undyingTarget = null;
     }
 
     /// <summary>玩家回合开始（firstTurn = 这场战斗的第一个回合，用来做“战斗开始时”的效果）。</summary>
@@ -182,6 +183,7 @@ internal static class TalentEffects
             postfixFor: m => m.GetParameters().Any(p => p.Name == "preventer" && p.ParameterType == typeof(AbstractModel).MakeByRefType())
                 ? nameof(DeathPostfix)
                 : null);
+        Attach(harmony, hooks, "免死后补血（不屈）", m => m.Name == "AfterPreventingDeath", task: OnPreventedDeath);
         Attach(harmony, hooks, "商店价格（熟客/断舍离）",
             m => m.Name.StartsWith("Modify", StringComparison.Ordinal) &&
                  (m.Name.Contains("Merchant") || m.Name.Contains("Price") || m.Name.Contains("Removal")) &&
@@ -472,10 +474,74 @@ internal static class TalentEffects
         rec.UndyingUsed = true;
         LegacyStore.Save();
         var hp = Math.Max(1, 1 + (int)Math.Round(me.MaxHp * 0.1m, MidpointRounding.AwayFromZero));
-        LgUi.Delay(0.05, () => TaskHelper.RunSafely(ModEntry.SafeAsync("undying", () => CreatureCmd.SetCurrentHp(me, hp))));
+        // 游戏在同一瞬间就会判断输赢，血量必须马上补回来，不能等。
+        // 两层保险：①现在立刻设血量；②游戏处理“免死”时（和蜥蜴尾巴同一时机，游戏会等它做完）再补一次。
+        _undyingTarget = me;
+        _undyingHp = hp;
+        RestoreNow(me, hp);
         LgUi.Toast("传承·不屈：挺住了！保留生命并回复 10% 最大生命（本局已用）");
-        ModEntry.Log.Info($"Undying triggered via {m.Name}");
+        ModEntry.Log.Info($"Undying triggered via {m.Name}; HP now {me.CurrentHp}");
         return preventStyle;
+    }
+
+    private static Creature? _undyingTarget;
+    private static int _undyingHp;
+
+    /// <summary>立刻把血量设回来。游戏的“设定血量”命令没有马上生效的话，直接改血量数值。</summary>
+    private static void RestoreNow(Creature me, int hp)
+    {
+        try
+        {
+            TaskHelper.RunSafely(CreatureCmd.SetCurrentHp(me, hp));
+        }
+        catch (Exception e)
+        {
+            ModEntry.Log.Error($"Undying: setting HP failed: {e}");
+        }
+
+        if (me.CurrentHp > 0) return;
+        try
+        {
+            var t = me.GetType();
+            var prop = AccessTools.Property(t, "CurrentHp");
+            if (prop?.SetMethod != null)
+            {
+                prop.SetValue(me, Convert.ChangeType(hp, prop.PropertyType));
+                return;
+            }
+
+            foreach (var name in new[] { "<CurrentHp>k__BackingField", "_currentHp", "currentHp" })
+            {
+                var f = AccessTools.Field(t, name);
+                if (f == null) continue;
+                f.SetValue(me, Convert.ChangeType(hp, f.FieldType));
+                return;
+            }
+
+            ModEntry.Log.Warn("Undying: could not find where the game keeps HP");
+        }
+        catch (Exception e)
+        {
+            ModEntry.Log.Error($"Undying: setting HP directly failed: {e}");
+        }
+    }
+
+    /// <summary>
+    /// 不屈：游戏确认“这次不死”之后会先通知救人的东西（蜥蜴尾巴就是在这时回血的），等它做完才判断输赢。
+    /// 我们在这一步把血量补到位，并刷新血条。
+    /// </summary>
+    private static Func<Task>? OnPreventedDeath(MethodBase m, object?[] args)
+    {
+        var target = _undyingTarget;
+        if (target == null || !ReferenceEquals(Dyn.Arg(m, args, "creature"), target)) return null;
+        _undyingTarget = null;
+        var hp = _undyingHp;
+        return async () =>
+        {
+            var before = target.CurrentHp;
+            await CreatureCmd.SetCurrentHp(target, Math.Max(hp, before));
+            ModEntry.Log.Info($"Undying: death prevented, HP {before} -> {target.CurrentHp}");
+        };
     }
 
     /// <summary>熟客（商品 -5%/-10%）、断舍离（删牌 -25%）。</summary>

@@ -3,7 +3,7 @@
   "name": "尖塔传承 Spire Legacy",
   "author": "yuci",
   "description": "局外养成：每局结算余烬，在传承树里解锁永久天赋。可随时洗点，每局可关闭。",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "min_game_version": "0.114.0",
   "has_pck": false,
   "has_dll": true,

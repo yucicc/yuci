@@ -66,7 +66,7 @@ internal static class Talents
     public const string FoolSteadyBow = "char.Fool.steadybow";
 
     /// <summary>已经在实际对局里确认生效的角色专精（其余的标“试验中”）。</summary>
-    private static readonly HashSet<string> Verified = new() { "char.Fool.steadybow", "char.Fool.echo", "char.Fool.harmony" };
+    private static readonly HashSet<string> Verified = new() { "char.Fool.steadybow", "char.Fool.echo", "char.Fool.harmony", "char.Fool.recovered" };
 
     public static string Slim(string ch) => $"char.{ch}.slim";
     public static string Specialty(string ch) => $"char.{ch}.specialty";
@@ -196,7 +196,7 @@ internal static class Talents
             },
             new()
             {
-                Id = "body.breather", Implemented = true, Experimental = true, Icon = "ui:run_history/rest_site", Glyph = "campfire", Name = "喘息", Branch = Branch.Body,
+                Id = "body.breather", Implemented = true, Icon = "ui:run_history/rest_site", Glyph = "campfire", Name = "喘息", Branch = Branch.Body,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "篝火休息时多回复 5% 最大生命", "篝火休息时多回复 10% 最大生命" },
             },
@@ -228,25 +228,25 @@ internal static class Talents
             },
             new()
             {
-                Id = "wealth.regular", Implemented = true, Experimental = true, Icon = "ui:run_history/shop", Glyph = "tag", Name = "熟客", Branch = Branch.Wealth,
+                Id = "wealth.regular", Implemented = true, Icon = "ui:run_history/shop", Glyph = "tag", Name = "熟客", Branch = Branch.Wealth,
                 Costs = new[] { 80, 150 },
                 Effects = new[] { "商店价格 -5%", "商店价格 -10%" },
             },
             new()
             {
-                Id = "wealth.declutter", Implemented = true, Experimental = true, Icon = "ui:reward_screen/reward_icon_card_removal", Glyph = "cardx", Name = "断舍离", Branch = Branch.Wealth,
+                Id = "wealth.declutter", Implemented = true, Icon = "ui:reward_screen/reward_icon_card_removal", Glyph = "cardx", Name = "断舍离", Branch = Branch.Wealth,
                 Costs = new[] { 120 },
                 Effects = new[] { "商店删牌价格 -25%" },
             },
             new()
             {
-                Id = "wealth.spoils", Implemented = true, Experimental = true, Icon = "ui:run_history/elite", Glyph = "coins", Name = "战利品", Branch = Branch.Wealth,
+                Id = "wealth.spoils", Implemented = true, Icon = "ui:run_history/elite", Glyph = "coins", Name = "战利品", Branch = Branch.Wealth,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "击败精英多得 10 金币", "击败精英多得 20 金币" },
             },
             new()
             {
-                Id = "wealth.patron", Implemented = true, Experimental = true, Icon = "ui:run_history/treasure", Glyph = "gift", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
+                Id = "wealth.patron", Implemented = true, Icon = "ui:run_history/treasure", Glyph = "gift", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
                 Costs = new[] { 500 },
                 Effects = new[] { "每局第一次进商店，可免费拿 1 张非稀有卡" },
             },
@@ -260,7 +260,7 @@ internal static class Talents
             },
             new()
             {
-                Id = "mind.keeneye", Implemented = true, Experimental = true, Icon = "ui:reward_screen/reward_icon_rare", Glyph = "eye", Name = "慧眼", Branch = Branch.Mind,
+                Id = "mind.keeneye", Implemented = true, Icon = "ui:reward_screen/reward_icon_rare", Glyph = "eye", Name = "慧眼", Branch = Branch.Mind,
                 Costs = new[] { 100 },
                 Effects = new[] { "Boss 战后的卡牌奖励多 1 个选项" },
             },
@@ -272,7 +272,7 @@ internal static class Talents
             },
             new()
             {
-                Id = "mind.tradeoff", Implemented = true, Experimental = true, Icon = "ui:game_over_screen/score_gold", Glyph = "scale", Name = "取舍", Branch = Branch.Mind,
+                Id = "mind.tradeoff", Implemented = true, Icon = "ui:game_over_screen/score_gold", Glyph = "scale", Name = "取舍", Branch = Branch.Mind,
                 Costs = new[] { 100 },
                 Effects = new[] { "跳过卡牌奖励时获得 15 金币" },
             },
