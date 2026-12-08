@@ -169,9 +169,10 @@ internal static class RewardEffects
     }
 
     // 游戏在给奖励界面准备按钮（跳过等）之前
-    private static void BeforeAlternatives(object[] __args)
+    private static void BeforeAlternatives(object[] __args, out object? __state)
     {
-        if (_probing || __args.Length == 0 || __args[0] is not { } reward) return;
+        __state = __args.Length > 0 ? __args[0] : null;
+        if (_probing || __state is not { } reward) return;
         ModEntry.Safe("rethink sync", () => Sync(reward));
     }
 
@@ -186,9 +187,9 @@ internal static class RewardEffects
     }
 
     // 按钮准备好之后：记日志；第一次用时检测游戏会不会自己显示刷新按钮
-    private static void AfterAlternatives(object[] __args, object? __result)
+    private static void AfterAlternatives(object? __state, object? __result)
     {
-        if (_probing || __args.Length == 0 || __args[0] is not { } reward) return;
+        if (_probing || __state is not { } reward) return;
         ModEntry.Safe("rethink check", () => Check(reward, __result));
     }
 

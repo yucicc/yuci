@@ -178,7 +178,10 @@ internal static class TalentEffects
         Attach(harmony, hooks, "受到伤害（浴血）", m => m.Name == "AfterDamageReceived", task: OnDamageReceived);
         // 只认“会不会死”这类判断（不能碰到“要不要播死亡动画”之类的方法）
         var deathName = new System.Text.RegularExpressions.Regex("^Should(Prevent)?(Creature)?(Die|Death)(Late|Early)?$");
-        Attach(harmony, hooks, "免死（不屈）", m => m.ReturnType == typeof(bool) && deathName.IsMatch(m.Name), boolean: OnShouldDie);
+        Attach(harmony, hooks, "免死（不屈）", m => m.ReturnType == typeof(bool) && deathName.IsMatch(m.Name), boolean: OnShouldDie,
+            postfixFor: m => m.GetParameters().Any(p => p.Name == "preventer" && p.ParameterType == typeof(AbstractModel).MakeByRefType())
+                ? nameof(DeathPostfix)
+                : null);
         Attach(harmony, hooks, "商店价格（熟客/断舍离）",
             m => m.Name.StartsWith("Modify", StringComparison.Ordinal) &&
                  (m.Name.Contains("Merchant") || m.Name.Contains("Price") || m.Name.Contains("Removal")) &&
@@ -226,7 +229,8 @@ internal static class TalentEffects
         Func<MethodBase, object?[], decimal, decimal>? dec = null,
         Func<MethodBase, object?[], int, int>? integer = null,
         Func<MethodBase, object?[], bool, bool>? boolean = null,
-        Func<MethodBase, object?[], Func<Task>?>? task = null)
+        Func<MethodBase, object?[], Func<Task>?>? task = null,
+        Func<MethodInfo, string?>? postfixFor = null)
     {
         var attached = new List<string>();
         foreach (var m in hooks.Where(match))
@@ -254,10 +258,16 @@ internal static class TalentEffects
             }
 
             if (postfix == null) continue;
+            postfix = postfixFor?.Invoke(m) ?? postfix;
             try
             {
+                // 先在游戏方法开始时记下参数（Capture），再在结束后处理。
+                // 不能在“结束后”直接读参数列表：Harmony 会把列表写回游戏的参数，
+                // 把游戏刚算出来的输出参数（比如“哪些东西改了伤害”）冲掉，战斗会卡住。
                 if (Patched.Add(m))
-                    harmony.Patch(m, postfix: new HarmonyMethod(typeof(TalentEffects).GetMethod(postfix, Dyn.Statics)));
+                    harmony.Patch(m,
+                        prefix: new HarmonyMethod(typeof(TalentEffects).GetMethod(nameof(Capture), Dyn.Statics)),
+                        postfix: new HarmonyMethod(typeof(TalentEffects).GetMethod(postfix, Dyn.Statics)));
                 attached.Add(Dyn.Describe(m));
             }
             catch (Exception e)
@@ -280,16 +290,22 @@ internal static class TalentEffects
         list.Add(handler);
     }
 
-    // ---- Harmony 用的四种“后处理” ----
+    // ---- Harmony 用的“前处理”（记参数）和四种“后处理” ----
 
-    private static void DecimalPostfix(MethodBase __originalMethod, object[] __args, ref decimal __result)
+    /// <summary>游戏方法开始时记下参数，交给后处理用。只读不改，不会影响游戏。</summary>
+    private static void Capture(object[] __args, out object? __state) => __state = __args;
+
+    private static object?[] Args(object? state) => state as object?[] ?? Array.Empty<object?>();
+
+    private static void DecimalPostfix(MethodBase __originalMethod, object? __state, ref decimal __result)
     {
         if (!DecimalHooks.TryGetValue(__originalMethod, out var list)) return;
+        var args = Args(__state);
         foreach (var h in list)
         {
             try
             {
-                __result = h(__originalMethod, __args, __result);
+                __result = h(__originalMethod, args, __result);
             }
             catch (Exception e)
             {
@@ -298,14 +314,15 @@ internal static class TalentEffects
         }
     }
 
-    private static void IntPostfix(MethodBase __originalMethod, object[] __args, ref int __result)
+    private static void IntPostfix(MethodBase __originalMethod, object? __state, ref int __result)
     {
         if (!IntHooks.TryGetValue(__originalMethod, out var list)) return;
+        var args = Args(__state);
         foreach (var h in list)
         {
             try
             {
-                __result = h(__originalMethod, __args, __result);
+                __result = h(__originalMethod, args, __result);
             }
             catch (Exception e)
             {
@@ -314,14 +331,15 @@ internal static class TalentEffects
         }
     }
 
-    private static void BoolPostfix(MethodBase __originalMethod, object[] __args, ref bool __result)
+    private static void BoolPostfix(MethodBase __originalMethod, object? __state, ref bool __result)
     {
         if (!BoolHooks.TryGetValue(__originalMethod, out var list)) return;
+        var args = Args(__state);
         foreach (var h in list)
         {
             try
             {
-                __result = h(__originalMethod, __args, __result);
+                __result = h(__originalMethod, args, __result);
             }
             catch (Exception e)
             {
@@ -330,15 +348,36 @@ internal static class TalentEffects
         }
     }
 
-    private static void TaskPostfix(MethodBase __originalMethod, object[] __args, ref Task __result)
+    /// <summary>
+    /// “会不会死”的判断：和 BoolPostfix 一样，另外在我们免死时告诉游戏“是谁救的”。
+    /// 游戏拿到“没死”后会通知救人的那个东西；留空的话，游戏可能在这里出错。
+    /// 用玩家自己的角色当作救人者：它不会因此触发任何额外效果。
+    /// </summary>
+    private static void DeathPostfix(MethodBase __originalMethod, object? __state, ref bool __result, ref AbstractModel? preventer)
+    {
+        var before = __result;
+        BoolPostfix(__originalMethod, __state, ref __result);
+        if (__result == before || preventer != null) return;
+        try
+        {
+            preventer = MyPlayer()?.Character;
+        }
+        catch (Exception e)
+        {
+            LogOnce(__originalMethod, e);
+        }
+    }
+
+    private static void TaskPostfix(MethodBase __originalMethod, object? __state, ref Task __result)
     {
         if (!TaskHooks.TryGetValue(__originalMethod, out var list)) return;
+        var args = Args(__state);
         List<Func<Task>>? work = null;
         foreach (var h in list)
         {
             try
             {
-                var w = h(__originalMethod, __args);
+                var w = h(__originalMethod, args);
                 if (w != null) (work ??= new List<Func<Task>>()).Add(w);
             }
             catch (Exception e)
