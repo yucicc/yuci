@@ -65,6 +65,9 @@ internal static class Talents
     public const string Heirloom = "mind.heirloom";
     public const string FoolSteadyBow = "char.Fool.steadybow";
 
+    /// <summary>已经在实际对局里确认生效的角色专精（其余的标“试验中”）。</summary>
+    private static readonly HashSet<string> Verified = new() { "char.Fool.steadybow", "char.Fool.echo", "char.Fool.harmony" };
+
     public static string Slim(string ch) => $"char.{ch}.slim";
     public static string Specialty(string ch) => $"char.{ch}.specialty";
 
@@ -251,7 +254,7 @@ internal static class Talents
             // ===== 智识（共 1260） =====
             new()
             {
-                Id = "mind.rethink", Implemented = true, Experimental = true, Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
+                Id = "mind.rethink", Implemented = true, Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
                 Costs = new[] { 80, 200 },
                 Effects = new[] { "每幕可刷新卡牌奖励 1 次", "每幕可刷新卡牌奖励 2 次" },
             },
@@ -284,9 +287,9 @@ internal static class Talents
         // ===== 角色专精（每个角色 780） =====
         AddCharacter(list, "Fool",
             ("steadybow", "稳弓", 120, "每场战斗开始时瞄准 +2（初始遗物的 6 层变成 8 层）", "箭矢", true, "bow", "power:AimPower"),
-            ("echo", "余音", 160, "每场战斗第一次获得旋律时，抽 1 张牌", "旋律", true, "note", "power:EncorePower"),
+            ("echo", "余音", 160, "每场战斗第一次打出旋律牌时，抽 1 张牌", "旋律", true, "note", "power:EncorePower"),
             ("recovered", "失而复得", 300, "每场战斗第一次拔出箭矢时，获得 1 点能量", "箭矢", true, "arrowback", "power:ArcheryPower"),
-            ("harmony", "和声", 300, "每回合第一次获得旋律时，获得 3 点格挡", "旋律", true, "notes", "power:EnsemblePower"));
+            ("harmony", "和声", 300, "每回合第一次打出旋律牌时，获得 3 点格挡", "旋律", true, "notes", "power:EnsemblePower"));
 
         AddCharacter(list, "Ironclad",
             ("boilingblood", "沸血", 120, "战斗结束时多回复 2 点生命（与初始遗物叠加）", "通用", true, "drop", "relic:BurningBlood"),
@@ -346,7 +349,7 @@ internal static class Talents
             list.Add(new TalentDef
             {
                 Id = $"char.{ch}.{s.id}", Name = s.name, Branch = Branch.Character, CharacterKey = ch,
-                Implemented = s.implemented, Experimental = s.id != "steadybow", Costs = new[] { s.cost }, Effects = new[] { s.effect }, Style = s.style,
+                Implemented = s.implemented, Experimental = !Verified.Contains($"char.{ch}.{s.id}"), Costs = new[] { s.cost }, Effects = new[] { s.effect }, Style = s.style,
                 Glyph = s.glyph, Icon = s.icon,
             });
         }
@@ -356,7 +359,7 @@ internal static class Talents
             list.Add(new TalentDef
             {
                 Id = $"char.{ch}.{c.id}", Name = c.name, Branch = Branch.Character, CharacterKey = ch,
-                Implemented = c.implemented, Experimental = true, Capstone = true, ExclusiveGroup = $"char.{ch}.capstone",
+                Implemented = c.implemented, Experimental = !Verified.Contains($"char.{ch}.{c.id}"), Capstone = true, ExclusiveGroup = $"char.{ch}.capstone",
                 Costs = new[] { c.cost }, Effects = new[] { c.effect }, Style = c.style, Glyph = c.glyph, Icon = c.icon,
             });
         }

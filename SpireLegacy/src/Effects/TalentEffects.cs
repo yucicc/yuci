@@ -172,7 +172,7 @@ internal static class TalentEffects
 
         Attach(harmony, hooks, "伤害加成（飞刀/王权/生死与共）", m => m.Name == "ModifyDamage", dec: OnModifyDamage);
         Attach(harmony, hooks, "篝火回血（喘息）", m => m.Name is "ModifyRestSiteHealAmount" or "ModifyHealAmount", dec: OnModifyHeal);
-        Attach(harmony, hooks, "能力变化（余音/和声/浓毒）", m => m.Name == "AfterPowerAmountChanged", task: OnPowerChanged);
+        Attach(harmony, hooks, "能力变化（浓毒）", m => m.Name == "AfterPowerAmountChanged", task: OnPowerChanged);
         Attach(harmony, hooks, "出牌（余音/和声：旋律）", m => m.Name == "AfterCardPlayed", task: OnCardPlayed);
         _arrowHookFound = Attach(harmony, hooks, "拔出箭矢（失而复得）", m => m.Name == "AfterArrowDislodged", task: OnArrowDislodged);
         Attach(harmony, hooks, "受到伤害（浴血）", m => m.Name == "AfterDamageReceived", task: OnDamageReceived);
@@ -537,11 +537,7 @@ internal static class TalentEffects
         }
     }
 
-    // ---- 能力变化：愚者的旋律/箭矢、静默的中毒 ----
-
-    // 愚者的“旋律”能力（来自游戏的能力列表；如果名字不对，日志里会列出愚者实际获得的能力）
-    private static readonly HashSet<string> MelodyPowers = new() { "YahPower", "ChoBarbsPower", "KiVersePower" };
-    private static readonly HashSet<string> SeenPlayerPowers = new();
+    // ---- 能力变化：静默的中毒；愚者的箭矢（备用办法） ----
 
     private static Func<Task>? OnPowerChanged(MethodBase m, object?[] args)
     {
@@ -555,15 +551,7 @@ internal static class TalentEffects
         var me = player?.Creature;
         if (player == null || me == null) return null;
         var name = power.GetType().Name;
-
-        // 记下愚者获得过哪些能力，方便核对“旋律”到底叫什么
-        if (Rec?.Character == "Fool" && ReferenceEquals(owner, me) && amount > 0 && SeenPlayerPowers.Add(name))
-            ModEntry.Log.Info($"Fool gained power {name} (+{amount})");
-
         Func<Task>? work = null;
-
-        if (ReferenceEquals(owner, me) && amount > 0 && MelodyPowers.Contains(name))
-            work = MelodyWork(player, me);
 
         // 箭矢被拔出：敌人身上的“穿刺”减少（只在游戏没有“拔出箭矢”事件时用这个办法）
         if (!_arrowHookFound && name == "ImpaledPower" && amount < 0 && !ReferenceEquals(owner, me) && Has("Fool", "recovered") && !_recoveredUsed)
@@ -585,7 +573,7 @@ internal static class TalentEffects
         return work;
     }
 
-    /// <summary>旋律（余音：每场第一次；和声：每回合第一次）。两种判断方式共用，标记保证不会重复生效。</summary>
+    /// <summary>旋律（余音：每场第一次；和声：每回合第一次）。</summary>
     private static Func<Task>? MelodyWork(Player player, Creature me)
     {
         Func<Task>? work = null;
@@ -628,7 +616,7 @@ internal static class TalentEffects
             if (r is not int n)
             {
                 _melodyBroken = true;
-                ModEntry.Log.Warn("Melody count is not available; echo/harmony fall back to power changes");
+                ModEntry.Log.Warn("Melody count is not available in this game version; echo/harmony cannot trigger");
                 return;
             }
 
