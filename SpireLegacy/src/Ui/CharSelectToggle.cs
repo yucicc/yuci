@@ -7,6 +7,9 @@ internal static class CharSelectToggle
 
     public static void Attach(Node screen)
     {
+        // 联机大厅：接上联机通道，把自己的天赋告诉队友
+        ModEntry.Safe("coop lobby", () => CoopSync.AttachLobby(screen));
+
         if (screen is not Control host)
         {
             ModEntry.Log.Warn($"Character select screen is a {screen.GetType().Name}, not a Control; toggle not added");
@@ -82,6 +85,7 @@ internal static class CharSelectToggle
             {
                 LegacyStore.Data.EnabledForNextRun = !LegacyStore.Data.EnabledForNextRun;
                 LegacyStore.Save();
+                CoopSync.Announce(1);
                 Refresh(panel);
                 LgUi.Pop(panel, 1.04f, 0.06);
                 LgUi.Delay(0.08, () =>

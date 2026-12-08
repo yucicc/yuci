@@ -43,6 +43,25 @@ internal static class Cmds
             WarnOnce("gold", "GainGold not found; gold talents do nothing");
     }
 
+    /// <summary>最大生命 +amount（联机开局用：用“增加”而不是“设成某个数”，和别的效果先后顺序无关）。</summary>
+    public static async Task MaxHp(Player p, int amount)
+    {
+        var c = p.Creature;
+        if (await Dyn.CallAsync(typeof(CreatureCmd), "GainMaxHp", new object?[] { c, (decimal)amount })) return;
+        WarnOnce("maxhp", "GainMaxHp not found; using SetMaxHp");
+        var max = c.MaxHp;
+        var current = c.CurrentHp;
+        await CreatureCmd.SetMaxHp(c, max + amount);
+        await CreatureCmd.SetCurrentHp(c, current + amount);
+    }
+
+    /// <summary>药水栏 +amount。</summary>
+    public static async Task PotionSlots(Player p, int amount)
+    {
+        if (await Dyn.CallAsync(typeof(PlayerCmd), "GainMaxPotionCount", new object?[] { amount, p })) return;
+        p.AddToMaxPotionCount(amount);
+    }
+
     // ---------- 能力 ----------
 
     private static readonly Dictionary<string, PowerModel?> PowerCache = new();

@@ -12,7 +12,7 @@ namespace SpireLegacy;
 public static class ModEntry
 {
     public const string ModId = "SpireLegacy";
-    public const string Version = "0.2.3";
+    public const string Version = "0.3.0";
 
     internal static Logger Log { get; } = new(ModId, LogType.Generic);
 
@@ -43,6 +43,7 @@ public static class ModEntry
         }
 
         Safe("talent effects", () => TalentEffects.Install(_harmony));
+        Safe("co-op", () => CoopSync.Install(_harmony));
         Safe("api survey", ApiSurvey.Log);
         Log.Info($"SpireLegacy ready: {ok} patches ok, {failed} failed. Save file: {LegacyStore.FilePath}");
     }

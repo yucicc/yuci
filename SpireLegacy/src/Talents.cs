@@ -46,6 +46,9 @@ internal sealed class TalentDef
     /// </summary>
     public string Icon { get; init; } = "";
 
+    /// <summary>联机时和单人不一样的地方（显示在详情里），比如“联机：自动选”。</summary>
+    public string CoopNote { get; init; } = "";
+
     public int MaxLevel => Costs.Length;
 }
 
@@ -246,7 +249,7 @@ internal static class Talents
             },
             new()
             {
-                Id = "wealth.patron", Implemented = true, Icon = "ui:run_history/treasure", Glyph = "gift", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
+                Id = "wealth.patron", CoopNote = "联机：自动选", Implemented = true, Icon = "ui:run_history/treasure", Glyph = "gift", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
                 Costs = new[] { 500 },
                 Effects = new[] { "每局第一次进商店，可免费拿 1 张非稀有卡" },
             },
@@ -254,7 +257,7 @@ internal static class Talents
             // ===== 智识（共 1260） =====
             new()
             {
-                Id = "mind.rethink", Implemented = true, Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
+                Id = "mind.rethink", CoopNote = "联机：暂不生效", Implemented = true, Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
                 Costs = new[] { 80, 200 },
                 Effects = new[] { "每幕可刷新卡牌奖励 1 次", "每幕可刷新卡牌奖励 2 次" },
             },
@@ -266,19 +269,19 @@ internal static class Talents
             },
             new()
             {
-                Id = Review, Icon = "ui:reward_screen/reward_icon_card_upgrade", Glyph = "book", Name = "温故", Branch = Branch.Mind, Implemented = true,
+                Id = Review, CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_card_upgrade", Glyph = "book", Name = "温故", Branch = Branch.Mind, Implemented = true,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "开局自选 1 张初始牌升级", "开局自选 2 张初始牌升级" },
             },
             new()
             {
-                Id = "mind.tradeoff", Implemented = true, Icon = "ui:game_over_screen/score_gold", Glyph = "scale", Name = "取舍", Branch = Branch.Mind,
+                Id = "mind.tradeoff", CoopNote = "联机：暂不生效", Implemented = true, Icon = "ui:game_over_screen/score_gold", Glyph = "scale", Name = "取舍", Branch = Branch.Mind,
                 Costs = new[] { 100 },
                 Effects = new[] { "跳过卡牌奖励时获得 15 金币" },
             },
             new()
             {
-                Id = Heirloom, Icon = "ui:reward_screen/reward_icon_shared_relic", Glyph = "gem", Name = "传家之宝", Branch = Branch.Mind, Capstone = true, Implemented = true,
+                Id = Heirloom, CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_shared_relic", Glyph = "gem", Name = "传家之宝", Branch = Branch.Mind, Capstone = true, Implemented = true,
                 Costs = new[] { 600 },
                 Effects = new[] { "开局从 3 个随机普通遗物中选 1 个" },
             },
@@ -334,12 +337,12 @@ internal static class Talents
     {
         list.Add(new TalentDef
         {
-            Id = Slim(ch), Icon = "ui:reward_screen/reward_icon_card_removal", Glyph = "cardminus", Name = "精简", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
+            Id = Slim(ch), CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_card_removal", Glyph = "cardminus", Name = "精简", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
             Costs = new[] { 80 }, Effects = new[] { "开局从牌组移除 1 张基础打击或防御" }, Style = "通用",
         });
         list.Add(new TalentDef
         {
-            Id = Specialty(ch), Icon = "ui:game_over_screen/discovery_card", Glyph = "cardstar", Name = "专长", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
+            Id = Specialty(ch), CoopNote = "联机：自动选", Icon = "ui:game_over_screen/discovery_card", Glyph = "cardstar", Name = "专长", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
             Costs = new[] { 120 }, Effects = new[] { $"开局从 3 张{CharacterName(ch)}普通牌中选 1 张加入牌组" },
             Style = "通用",
         });

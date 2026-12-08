@@ -31,6 +31,7 @@ internal static class ApiSurvey
             var names = new[]
             {
                 "NCardRewardSelectionScreen", "CardRewardAlternative", "CardReward", "Reward", "NRewardsScreen", "PlayerCombatState", "OrbQueue",
+                "INetGameService", "NetHostGameService", "NetClientGameService", "NetMessageBus", "RunLobby", "NReactionContainer",
             };
             foreach (var t in names.Select(Dyn.GameType).Where(t => t != null).Cast<Type>()
                          .Concat(Dyn.GameTypes().Where(t => t.Name.StartsWith("Merchant", StringComparison.Ordinal) ||
@@ -53,7 +54,7 @@ internal static class ApiSurvey
             }
 
             sb.Append("== Enums ==\n");
-            foreach (var t in new[] { "PostAlternateCardRewardAction", "CardTag", "GoldLossType", "RoomType" }.Select(Dyn.GameType))
+            foreach (var t in new[] { "PostAlternateCardRewardAction", "CardTag", "GoldLossType", "RoomType", "NetGameType", "NetTransferMode" }.Select(Dyn.GameType))
             {
                 if (t is { IsEnum: true }) sb.Append("  ").Append(t.Name).Append(": ").Append(string.Join(", ", Enum.GetNames(t))).Append('\n');
             }

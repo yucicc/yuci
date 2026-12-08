@@ -18,6 +18,8 @@ namespace MegaCrit.Sts2.Core.Logging
 {
     public enum LogType { Generic }
 
+    public enum LogLevel { VeryDebug, Debug, Info, Warn, Error }
+
     public class Logger
     {
         public Logger(string name, LogType type) { }
@@ -406,5 +408,44 @@ namespace MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect
     public partial class NCharacterSelectScreen : Godot.Control
     {
         public void OnSubmenuOpened() => throw null!;
+    }
+}
+
+// 联机消息（名字和写法来自公开的联机 MOD：HostResync、sts2_typing）
+namespace MegaCrit.Sts2.Core.Multiplayer.Serialization
+{
+    public class PacketWriter
+    {
+        public void WriteByte(byte value) => throw null!;
+        public void WriteInt(int value) => throw null!;
+        public void WriteULong(ulong value) => throw null!;
+        public void WriteString(string value) => throw null!;
+    }
+
+    public class PacketReader
+    {
+        public byte ReadByte() => throw null!;
+        public int ReadInt() => throw null!;
+        public ulong ReadULong() => throw null!;
+        public string ReadString() => throw null!;
+    }
+
+    public interface IPacketSerializable
+    {
+        void Serialize(PacketWriter writer);
+        void Deserialize(PacketReader reader);
+    }
+}
+
+namespace MegaCrit.Sts2.Core.Multiplayer.Transport
+{
+    public enum NetTransferMode { Unreliable, Reliable }
+
+    public interface INetMessage
+    {
+        bool ShouldBroadcast { get; }
+        bool ShouldBuffer { get; }
+        NetTransferMode Mode { get; }
+        MegaCrit.Sts2.Core.Logging.LogLevel LogLevel { get; }
     }
 }

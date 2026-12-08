@@ -49,6 +49,34 @@ public sealed class ActiveRunRecord
     /// <summary>再想想：这一幕已经刷新了几次卡牌奖励。</summary>
     public int RethinkUsed { get; set; }
 
+    /// <summary>联机：全队每名玩家的天赋（每台电脑都按这份名单算，保证结果一样）。</summary>
+    public List<CoopEntry> Coop { get; set; } = new();
+
+    /// <summary>联机：全队都装了同版本 MOD，天赋生效。</summary>
+    public bool CoopOn { get; set; }
+
+    /// <summary>联机：名单已经是房主定下的最终版。</summary>
+    public bool CoopFinal { get; set; }
+
+    /// <summary>联机：全队的开局奖励已经发过（新开的局在进入第一个房间时发；读档的局不再发）。</summary>
+    public bool CoopStartDone { get; set; }
+
+    /// <summary>每名玩家这一局的状态。单人时用 "local"，联机时用玩家编号。</summary>
+    public Dictionary<string, PlayerRunFlags> PlayerFlags { get; set; } = new();
+
+    public PlayerRunFlags FlagsFor(string key)
+    {
+        if (PlayerFlags.TryGetValue(key, out var f)) return f;
+        // 旧版本的记录：单人状态存在上面几个字段里
+        f = key == "local"
+            ? new PlayerRunFlags { UndyingUsed = UndyingUsed, PatronUsed = PatronUsed, RethinkAct = RethinkAct, RethinkUsed = RethinkUsed }
+            : new PlayerRunFlags();
+        PlayerFlags[key] = f;
+        return f;
+    }
+
+    public CoopEntry? CoopEntryFor(string netId) => Coop.FirstOrDefault(e => e.NetId == netId);
+
     public int Level(string id) => Talents.LevelIn(Levels, id);
 }
 

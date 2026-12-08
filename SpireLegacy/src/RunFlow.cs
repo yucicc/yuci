@@ -74,7 +74,9 @@ internal static class RunFlow
         }
 
         var kind = Compat.RoomKind(room);
-        if (rec.TalentsOn && kind == "Shop" && !rec.PatronUsed && rec.Level("wealth.patron") > 0) SchedulePatron();
+        // 单人：第一次进商店弹出老主顾的赠品（联机时由 CoopStart 自动发）
+        if (rec.TalentsOn && !rec.Multiplayer && kind == "Shop" && !rec.FlagsFor("local").PatronUsed && rec.Level("wealth.patron") > 0)
+            SchedulePatron();
         if (!rec.TalentsOn || rec.Steps.All(s => s.Done)) return;
         if (!Compat.IsCalmRoom(kind)) return;
         ScheduleSteps(1.6);
@@ -203,7 +205,12 @@ internal static class RunFlow
     private static string OffReason(RunState state, int players)
     {
         if (!LegacyStore.Data.EnabledForNextRun) return "选角时关闭了传承效果";
-        if (players > 1) return "联机模式";
+        return ModeOffReason(state);
+    }
+
+    /// <summary>每日挑战、自定义等特殊模式里不生效（联机时全队一样）。</summary>
+    private static string ModeOffReason(RunState state)
+    {
         var mode = Compat.GameModeName(state);
         if (mode.Contains("Daily", StringComparison.OrdinalIgnoreCase)) return "每日挑战";
         if (mode.Contains("Blitz", StringComparison.OrdinalIgnoreCase)) return "Blitz 模式";
@@ -226,6 +233,7 @@ internal static class RunFlow
         LegacyPanel.Close();
 
         var players = state.Players.Count();
+        if (players > 1) return StartCoopRun(state, key, player);
         var off = OffReason(state, players);
         var rec = new ActiveRunRecord
         {
@@ -271,25 +279,143 @@ internal static class RunFlow
         return rec;
     }
 
+    // ---------- 联机 ----------
+
+    /// <summary>
+    /// 联机开局：列出全队名单（自己的天赋 + 收到的队友天赋），房主把名单发给所有人。
+    /// 开局奖励不在这里发，而是进入第一个房间时、在游戏自己的流程里给全队一起发（见 CoopStart）。
+    /// </summary>
+    private static ActiveRunRecord StartCoopRun(RunState state, string key, Player local)
+    {
+        var rec = new ActiveRunRecord
+        {
+            RunKey = key,
+            Character = CharacterKeyOf(local.Character),
+            Multiplayer = true,
+            Levels = new Dictionary<string, int>(LegacyStore.Data.Levels),
+            StartedUtc = DateTime.UtcNow.ToString("o"),
+            Confirmed = true,
+            Coop = CoopSync.BuildRoster(state, local),
+            CoopFinal = CoopSync.IsHost(),
+            CoopStartDone = false,
+        };
+        DecideCoop(state, rec);
+        LegacyStore.PutRun(rec);
+        LegacyStore.Save();
+
+        if (CoopSync.IsHost()) CoopSync.PublishRoster(key, rec.Coop);
+        else if (CoopSync.TryHostRoster(key, out var hostRoster)) AdoptHostRoster(state, rec, hostRoster);
+        LogCoop(rec, "New co-op run");
+
+        var players = state.Players.Count();
+        var msg = rec.CoopOn
+            ? rec.TalentsOn
+                ? $"尖塔传承（联机）：全队 {players} 人都装了同版本 MOD，各自的天赋都生效。开局奖励在进入第一个房间时发放"
+                : $"尖塔传承（联机）：你关闭了自己的传承效果，队友的天赋照常生效；结束时你的余烬 +30%"
+            : $"尖塔传承（联机）：本局天赋不生效（{rec.OffReason}），结束时余烬 +30%";
+        LgUi.Delay(2.5, () => LgUi.Toast(msg, 7));
+        return rec;
+    }
+
+    /// <summary>根据全队名单决定联机天赋开不开。每台电脑按同一份名单算，结论一样。</summary>
+    private static void DecideCoop(RunState state, ActiveRunRecord rec)
+    {
+        var mode = ModeOffReason(state);
+        var ids = state.Players.Select(Who.NetIdOf).ToList();
+        var ready = mode.Length == 0 && ids.All(id => id.Length > 0) && CoopCodec.AllReady(ids, rec.Coop, ModEntry.Version);
+        var me = rec.CoopEntryFor(Who.NetIdOf(LocalPlayer(state)));
+        rec.CoopOn = ready;
+        rec.TalentsOn = ready && me is { Enabled: true };
+        if (me != null) rec.Levels = new Dictionary<string, int>(me.Levels);
+        if (rec.TalentsOn) rec.OffReason = "";
+        else if (!ready) rec.OffReason = mode.Length > 0 ? mode : CoopMissingReason(ids, rec);
+        else rec.OffReason = "选角时关闭了传承效果";
+    }
+
+    private static string CoopMissingReason(List<string> ids, ActiveRunRecord rec)
+    {
+        if (ids.Any(id => id.Length == 0)) return "读不到队友的联机编号";
+        var missing = ids.Count(id => rec.CoopEntryFor(id) == null);
+        if (missing > 0) return $"有 {missing} 名队友没装传承 MOD，或者还没收到他的天赋";
+        if (rec.Coop.Any(e => e.ModVersion != ModEntry.Version)) return "队友的传承 MOD 版本和你不一样";
+        return "联机名单不完整";
+    }
+
+    /// <summary>用房主定下的名单（所有人都以它为准）。</summary>
+    private static void AdoptHostRoster(RunState state, ActiveRunRecord rec, List<CoopEntry> entries)
+    {
+        var mine = CoopCodec.Hash(rec.Coop);
+        var host = CoopCodec.Hash(entries);
+        rec.Coop = entries;
+        rec.CoopFinal = true;
+        DecideCoop(state, rec);
+        LegacyStore.Save();
+        ModEntry.Log.Info($"Coop: using the host's roster for run {rec.RunKey} (mine {mine}, host {host}); talents {(rec.CoopOn ? "on" : "off")}");
+        if (rec.CoopStartDone && mine != host)
+            ModEntry.Log.Warn("Coop: the host's roster differs from mine and arrived after the start bonuses; this run may desync");
+    }
+
+    /// <summary>收到房主发来的名单。</summary>
+    internal static void OnHostRoster(string key, List<CoopEntry> entries)
+    {
+        var rec = Active;
+        var state = LiveState();
+        if (rec == null || state == null || !rec.Multiplayer || rec.RunKey != key || CoopSync.IsHost()) return;
+        if (rec.CoopFinal && CoopCodec.Hash(rec.Coop) == CoopCodec.Hash(entries)) return;
+        AdoptHostRoster(state, rec, entries);
+    }
+
+    /// <summary>发开局奖励前：如果房主的名单已经到了，就用房主的。</summary>
+    internal static void UseHostRosterIfAny(RunState state, ActiveRunRecord rec)
+    {
+        if (!rec.CoopFinal && CoopSync.TryHostRoster(rec.RunKey, out var entries)) AdoptHostRoster(state, rec, entries);
+    }
+
+    private static void LogCoop(ActiveRunRecord rec, string what)
+    {
+        ModEntry.Log.Info($"{what} {rec.RunKey}: host={CoopSync.IsHost()}, me={CoopSync.MyNetId()}, talents {(rec.CoopOn ? "on" : "off (" + rec.OffReason + ")")}, " +
+                          $"roster hash {CoopCodec.Hash(rec.Coop)}, final={rec.CoopFinal}");
+        foreach (var e in rec.Coop)
+            ModEntry.Log.Info($"  player {e.NetId}: SpireLegacy {e.ModVersion}, enabled={e.Enabled}, talents=[{CoopCodec.EncodeLevels(e.Levels)}]");
+    }
+
     private static ActiveRunRecord ResumeRun(RunState state, string key, ActiveRunRecord? rec)
     {
         if (rec == null)
         {
             var player = LocalPlayer(state);
+            var coop = state.Players.Count() > 1;
             rec = new ActiveRunRecord
             {
                 RunKey = key,
                 Character = CharacterKeyOf(player?.Character),
-                Multiplayer = state.Players.Count() > 1,
+                Multiplayer = coop,
                 TalentsOn = false,
-                OffReason = "这局开始时还没有装传承 MOD",
+                OffReason = coop ? "这台电脑上没有这一局的联机名单" : "这局开始时还没有装传承 MOD",
                 StartedUtc = DateTime.UtcNow.ToString("o"),
                 Confirmed = true,
+                CoopStartDone = true,
             };
             LegacyStore.PutRun(rec);
             LegacyStore.Save();
             ModEntry.Log.Info($"Continuing run {key} that has no legacy record; talents off for this run");
-            LgUi.Delay(2.5, () => LgUi.Toast("尖塔传承：这局开始时还没装 MOD，本局天赋不生效，结束时照常结算余烬", 6));
+            if (coop && CoopSync.TryHostRoster(key, out var hostRoster))
+            {
+                AdoptHostRoster(state, rec, hostRoster);
+            }
+            else if (!coop)
+            {
+                LgUi.Delay(2.5, () => LgUi.Toast("尖塔传承：这局开始时还没装 MOD，本局天赋不生效，结束时照常结算余烬", 6));
+            }
+
+            return rec;
+        }
+
+        if (rec.Multiplayer)
+        {
+            // 读联机存档：房主再发一次全队名单（队友的电脑上万一没有记录，可以用房主的）
+            CoopSync.PublishRoster(key, rec.Coop);
+            LogCoop(rec, "Continuing co-op run");
             return rec;
         }
 
@@ -458,8 +584,8 @@ internal static class RunFlow
             var state = LiveState();
             var rec = Active;
             var player = LocalPlayer(state);
-            if (state == null || rec == null || player == null || rec.PatronUsed || Compat.InCombat()) return;
-            rec.PatronUsed = true;
+            if (state == null || rec == null || player == null || rec.FlagsFor("local").PatronUsed || Compat.InCombat()) return;
+            rec.FlagsFor("local").PatronUsed = true;
             LegacyStore.Save();
             await StartChoices.PatronGift(state, player);
         })));

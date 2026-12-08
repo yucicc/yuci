@@ -3,144 +3,231 @@ using System.Reflection;
 namespace SpireLegacy;
 
 /// <summary>
-/// 新增的天赋效果：战斗中、商店、篝火、卡牌奖励里的各种加成。
-/// 战斗开始/回合开始/回合结束/战斗结束 由 CombatWatcher 通知；
-/// 伤害、回血、能力变化、商店价格等通过“钩子”接入：游戏在算这些数值或发生这些事情时顺便问一下我们。
-/// 每个效果都单独保护：出错只写日志，不影响游戏和其他效果。传承效果关闭时全部不生效。
+/// 天赋在战斗中、商店、篝火里的效果。
+/// 都通过“钩子”接入游戏自己的流程：游戏在算数值、发生事情（回合开始、出牌、战斗胜利……）时顺便问一下我们。
+/// 每个效果都先弄清楚“这件事是哪名玩家的”，再按这名玩家自己的天赋来算（见 Who）。
+/// 这样单人和联机用同一套代码；联机时每台电脑在同一时刻、按同一份名单做同样的事，不会不同步。
+/// 每个效果都单独保护：出错只写日志，不影响游戏和其他效果。
 /// </summary>
 internal static class TalentEffects
 {
-    // ---------- 本局生效的天赋 ----------
+    /// <summary>这一局有没有任何玩家的天赋在生效（都没有就什么都不做）。</summary>
+    private static bool AnyTalents => RunFlow.Active is { } r && (r.Multiplayer ? r.CoopOn : r.TalentsOn);
 
-    private static ActiveRunRecord? Rec => RunFlow.Active is { TalentsOn: true } r ? r : null;
+    // ---------- 每名玩家每场战斗的状态 ----------
 
-    private static int Lv(string id) => Rec?.Level(id) ?? 0;
+    private sealed class Flags
+    {
+        public bool TurnSeen;
+        public bool Echo;
+        public bool Recovered;
+        public bool ThickPoison;
+        public bool Bloodbath;
+        public bool Residual;
+        public bool Temper;
+        public bool FirstStrike;
+        public bool Harmony;
+        public int Burnout;
+        public int Melodies;
+    }
 
-    private static bool Has(string ch, string id) => Rec is { } r && r.Character == ch && r.Level($"char.{ch}.{id}") > 0;
+    private static readonly Dictionary<object, Flags> CombatFlags = new(ReferenceEqualityComparer.Instance);
 
-    private static Player? MyPlayer() => RunFlow.LocalPlayer(RunFlow.LiveState());
+    private static Flags F(Player p)
+    {
+        if (!CombatFlags.TryGetValue(p, out var f)) CombatFlags[p] = f = new Flags();
+        return f;
+    }
 
-    private static Creature? Me() => MyPlayer()?.Creature;
-
-    // ---------- 每场战斗/每回合的状态 ----------
-
-    private static bool _echoUsed;
-    private static bool _recoveredUsed;
-    private static bool _thickPoisonUsed;
-    private static bool _bloodbathUsed;
-    private static bool _residualUsed;
-    private static bool _temperUsed;
-    private static bool _firstStrikeActive;
-    private static int _burnoutCount;
-    private static bool _harmonyThisTurn;
-    private static int _melodiesSeen;
-
+    /// <summary>新的一场战斗：清空每名玩家的战斗状态。</summary>
     public static void OnCombatSetUp()
     {
-        _echoUsed = false;
-        _recoveredUsed = false;
-        _thickPoisonUsed = false;
-        _bloodbathUsed = false;
-        _residualUsed = false;
-        _temperUsed = false;
-        _firstStrikeActive = false;
-        _burnoutCount = 0;
-        _harmonyThisTurn = false;
-        _melodiesSeen = 0;
-        _undyingTarget = null;
+        CombatFlags.Clear();
+        UndyingTargets.Clear();
     }
 
-    /// <summary>玩家回合开始（firstTurn = 这场战斗的第一个回合，用来做“战斗开始时”的效果）。</summary>
-    public static void OnPlayerTurnStart(bool firstTurn)
+    /// <summary>只有一名玩家学了这个专精时返回他（找不到事情属于谁时的备用办法）。</summary>
+    private static Player? OnlyOneWith(string character, string id)
     {
-        _harmonyThisTurn = false;
-        _melodiesSeen = 0;
-        if (Rec == null) return;
-        LgUi.Delay(0.35, () => TaskHelper.RunSafely(ModEntry.SafeAsync("turn start talents", () => TurnStartAsync(firstTurn))));
-    }
-
-    private static async Task TurnStartAsync(bool firstTurn)
-    {
-        if (!Compat.InCombat() || Rec == null) return;
-        var player = MyPlayer();
-        var me = player?.Creature;
-        if (player == null || me == null) return;
-
-        if (firstTurn)
+        Player? hit = null;
+        foreach (var p in Who.Players())
         {
-            if (Has("Ironclad", "firststrike"))
+            if (!Who.Has(p, character, id)) continue;
+            if (hit != null) return null;
+            hit = p;
+        }
+
+        return hit;
+    }
+
+    private static string Tag(Player p) => Who.Coop ? $" (player {Who.NetIdOf(p)})" : "";
+
+    /// <summary>只给本机玩家弹提示；队友的效果写进日志。</summary>
+    private static void Toast(Player p, string text)
+    {
+        if (Who.IsLocal(p)) LgUi.Toast("传承·" + text);
+        else ModEntry.Log.Info($"Teammate talent{Tag(p)}: {text}");
+    }
+
+    // ======================================================================
+    // 回合开始 / 回合结束 / 战斗胜利（游戏流程里的钩子）
+    // ======================================================================
+
+    public static bool TurnHookFound { get; private set; }
+    public static bool TurnEndHookFound { get; private set; }
+    public static bool VictoryHookFound { get; private set; }
+
+    /// <summary>某名玩家的回合开始（每名玩家各一次）。这场战斗的第一次 = 战斗开始时的效果。</summary>
+    private static Func<Task>? OnTurnStartHook(MethodBase m, object?[] args)
+    {
+        var p = Dyn.ArgOf<Player>(args);
+        if (p == null) return null;
+        if (RunFlow.Active == null) RunFlow.Ensure(RunFlow.LiveState());
+        var f = F(p);
+        var first = !f.TurnSeen;
+        f.TurnSeen = true;
+        f.Harmony = false;
+        f.Melodies = 0;
+        if (Who.LevelsOf(p) == null) return null;
+        return () => TurnStartWork(p, first);
+    }
+
+    private static async Task TurnStartWork(Player p, bool first)
+    {
+        var me = p.Creature;
+        if (me == null) return;
+
+        if (first)
+        {
+            if (Who.Has(p, "Fool", "steadybow"))
+            {
+                await Cmds.Power(me, "AimPower", Talents.SteadyBowAim, me);
+                ModEntry.Log.Info($"Applied {Talents.SteadyBowAim} AimPower{Tag(p)}");
+            }
+
+            if (Who.Has(p, "Ironclad", "firststrike"))
             {
                 await Cmds.Power(me, "StrengthPower", 2, me);
-                _firstStrikeActive = true;
+                F(p).FirstStrike = true;
                 Note("先声夺人：本回合力量 +2");
             }
 
-            if (Has("Silent", "sleeveknife"))
+            if (Who.Has(p, "Silent", "sleeveknife"))
             {
-                await Cmds.AddToHand(player, "Shiv");
+                await Cmds.AddToHand(p, "Shiv");
                 Note("袖里刀：手里多 1 张小刀");
             }
 
-            if (Has("Defect", "expansion")) await Cmds.OrbSlots(player, 1);
-            if (Has("Defect", "coolant")) await Cmds.Channel(player, "FrostOrb");
-            if (Has("Defect", "calibration")) await Cmds.Power(me, "FocusPower", 1, me);
-            if (Has("Regent", "starfire")) await Cmds.GainStars(player, 1);
-            if (Has("Necrobinder", "sturdybones"))
+            if (Who.Has(p, "Defect", "expansion")) await Cmds.OrbSlots(p, 1);
+            if (Who.Has(p, "Defect", "coolant")) await Cmds.Channel(p, "FrostOrb");
+            if (Who.Has(p, "Defect", "calibration")) await Cmds.Power(me, "FocusPower", 1, me);
+            if (Who.Has(p, "Regent", "starfire")) await Cmds.GainStars(p, 1);
+            if (Who.Has(p, "Necrobinder", "sturdybones"))
             {
-                await Cmds.Summon(player, 3);
-                await Cmds.OstyMaxHp(player, 3);
+                await Cmds.Summon(p, 3);
+                await Cmds.OstyMaxHp(p, 3);
             }
 
-            if (Has("Necrobinder", "soulresonance")) await Cmds.AddToHand(player, "Soul");
+            if (Who.Has(p, "Necrobinder", "soulresonance")) await Cmds.AddToHand(p, "Soul");
         }
 
-        // 每个玩家回合开始
-        if (Has("Silent", "corrode"))
+        // 每个回合开始
+        if (Who.Has(p, "Silent", "corrode"))
         {
-            foreach (var enemy in Enemies().Where(e => Cmds.HasPower(e, "PoisonPower")))
+            foreach (var enemy in Enemies().Where(e => Cmds.HasPower(e, "PoisonPower")).ToList())
                 await Cmds.Power(enemy, "PoisonPower", 1, me);
         }
 
-        if (Has("Regent", "undyingstar") && Cmds.Stars(player) == 0) await Cmds.GainStars(player, 1);
+        if (Who.Has(p, "Regent", "undyingstar") && Cmds.Stars(p) == 0) await Cmds.GainStars(p, 1);
 
-        if (Has("Necrobinder", "spreadingdoom"))
+        if (Who.Has(p, "Necrobinder", "spreadingdoom"))
         {
-            foreach (var enemy in Enemies().Where(e => Cmds.HasPower(e, "DoomPower")))
+            foreach (var enemy in Enemies().Where(e => Cmds.HasPower(e, "DoomPower")).ToList())
                 await Cmds.Power(enemy, "DoomPower", 2, me);
         }
     }
 
-    public static void OnPlayerTurnEnd()
+    /// <summary>玩家这一方的回合要结束了：先声夺人的临时力量收回。</summary>
+    private static Func<Task>? OnSideTurnEndHook(MethodBase m, object?[] args)
     {
-        if (!_firstStrikeActive) return;
-        _firstStrikeActive = false;
-        var me = Me();
-        if (me == null) return;
-        TaskHelper.RunSafely(ModEntry.SafeAsync("first strike end", () => Cmds.Power(me, "StrengthPower", -2, me)));
+        if (args.FirstOrDefault(a => a?.GetType().Name == "CombatSide")?.ToString() != "Player") return null;
+        return EndFirstStrike();
     }
 
-    public static void OnCombatEnded(object? room)
+    private static Func<Task>? EndFirstStrike()
     {
-        _firstStrikeActive = false;
-        if (Rec == null) return;
-        var player = MyPlayer();
-        var me = player?.Creature;
-        if (player == null || me == null || me.CurrentHp <= 0) return;
-
-        var boiling = Has("Ironclad", "boilingblood");
-        var spoils = Lv("wealth.spoils");
-        var elite = Compat.RoomKind(room) == "Elite";
-        if (!boiling && !(spoils > 0 && elite)) return;
-
-        LgUi.Delay(0.4, () => TaskHelper.RunSafely(ModEntry.SafeAsync("combat end talents", async () =>
+        var list = Who.Players().Where(p => CombatFlags.TryGetValue(p, out var f) && f.FirstStrike).ToList();
+        if (list.Count == 0) return null;
+        foreach (var p in list) F(p).FirstStrike = false;
+        return async () =>
         {
-            if (boiling) await Cmds.Heal(me, 2);
+            foreach (var p in list)
+            {
+                if (p.Creature is { } c) await Cmds.Power(c, "StrengthPower", -2, c);
+            }
+        };
+    }
+
+    /// <summary>战斗胜利：沸血回血、战利品金币（每名活着的玩家按自己的天赋）。</summary>
+    private static Func<Task>? OnCombatVictoryHook(MethodBase m, object?[] args) =>
+        CombatWonWork(args.OfType<AbstractRoom>().FirstOrDefault());
+
+    private static Func<Task>? CombatWonWork(object? room)
+    {
+        if (!AnyTalents) return null;
+        var elite = Compat.RoomKind(room) == "Elite";
+        var work = new List<Func<Task>>();
+        foreach (var p in Who.Players())
+        {
+            if (Who.LevelsOf(p) == null) continue;
+            var me = p.Creature;
+            if (me == null || me.CurrentHp <= 0) continue;
+            var player = p;
+            if (Who.Has(p, "Ironclad", "boilingblood")) work.Add(() => Cmds.Heal(me, 2));
+            var spoils = Who.Level(p, "wealth.spoils");
             if (spoils > 0 && elite)
             {
-                await Cmds.Gold(player, 10 * spoils);
-                LgUi.Toast($"传承·战利品：击败精英，多得 {10 * spoils} 金币");
+                work.Add(async () =>
+                {
+                    await Cmds.Gold(player, 10 * spoils);
+                    Toast(player, $"战利品：击败精英，多得 {10 * spoils} 金币");
+                });
             }
-        })));
+        }
+
+        if (work.Count == 0) return null;
+        return async () =>
+        {
+            foreach (var w in work) await w();
+        };
+    }
+
+    // ---- 备用：这个版本的游戏找不到上面的钩子时，退回到“战斗事件 + 稍等一下”的老办法（只在单人时可靠） ----
+
+    public static void FallbackTurnStart(bool first)
+    {
+        foreach (var p in Who.Players())
+        {
+            var f = F(p);
+            f.TurnSeen = true;
+            f.Harmony = false;
+            f.Melodies = 0;
+            if (Who.LevelsOf(p) == null) continue;
+            var player = p;
+            LgUi.Delay(0.35, () => TaskHelper.RunSafely(ModEntry.SafeAsync("turn start talents", () => TurnStartWork(player, first))));
+        }
+    }
+
+    public static void FallbackTurnEnd()
+    {
+        var work = EndFirstStrike();
+        if (work != null) TaskHelper.RunSafely(ModEntry.SafeAsync("first strike end", work));
+    }
+
+    public static void FallbackCombatEnd(object? room)
+    {
+        var work = CombatWonWork(room);
+        if (work != null) LgUi.Delay(0.4, () => TaskHelper.RunSafely(ModEntry.SafeAsync("combat end talents", work)));
     }
 
     private static IEnumerable<Creature> Enemies()
@@ -194,6 +281,16 @@ internal static class TalentEffects
         Attach(harmony, hooks, "激发充能球（余电）",
             m => m.Name.StartsWith("After", StringComparison.Ordinal) && NameHasAny(m.Name, "Evoked", "OrbEvoke"), task: OnEvoked);
         Attach(harmony, hooks, "领取奖励（取舍：跳过后又拿牌就退回金币）", m => m.Name == "AfterRewardTaken", task: RewardEffects.OnRewardTaken);
+        // 战斗开始/回合开始/回合结束/战斗胜利：放进游戏自己的流程里做，联机时每台电脑在同一时刻做同样的事
+        Attach(harmony, hooks, "战斗开始前（清空每名玩家的战斗状态）", m => m.Name == "BeforeCombatStart", task: (_, _) =>
+        {
+            OnCombatSetUp();
+            return null;
+        });
+        TurnHookFound = Attach(harmony, hooks, "回合开始（战斗开始时、每回合的专精）", m => m.Name == "AfterPlayerTurnStart", task: OnTurnStartHook);
+        TurnEndHookFound = Attach(harmony, hooks, "回合结束（先声夺人）", m => m.Name == "BeforeSideTurnEnd", task: OnSideTurnEndHook);
+        VictoryHookFound = Attach(harmony, hooks, "战斗胜利（沸血/战利品）", m => m.Name == "AfterCombatVictory", task: OnCombatVictoryHook);
+        Attach(harmony, hooks, "进入房间（联机开局奖励/老主顾的赠品）", m => m.Name == "AfterRoomEntered", task: CoopStart.OnRoomEnteredHook);
         PatchForge(harmony);
         RewardEffects.Install(harmony);
     }
@@ -205,7 +302,8 @@ internal static class TalentEffects
         var forge = Dyn.GameAssembly.GetType("MegaCrit.Sts2.Core.Commands.ForgeCmd") ?? Dyn.GameType("ForgeCmd");
         var prefix = new HarmonyMethod(typeof(TalentEffects).GetMethod(nameof(ForgePrefix), Dyn.Statics));
         foreach (var m in forge?.GetMethods(Dyn.Statics).Where(m => m.Name == "Forge" &&
-                     m.GetParameters().Any(p => p.Name == "amount" && p.ParameterType == typeof(decimal))) ?? Enumerable.Empty<MethodInfo>())
+                     m.GetParameters().Any(p => p.Name == "amount" && p.ParameterType == typeof(decimal)) &&
+                     m.GetParameters().Any(p => p.Name == "player" && p.ParameterType == typeof(Player))) ?? Enumerable.Empty<MethodInfo>())
         {
             try
             {
@@ -353,7 +451,7 @@ internal static class TalentEffects
     /// <summary>
     /// “会不会死”的判断：和 BoolPostfix 一样，另外在我们免死时告诉游戏“是谁救的”。
     /// 游戏拿到“没死”后会通知救人的那个东西；留空的话，游戏可能在这里出错。
-    /// 用玩家自己的角色当作救人者：它不会因此触发任何额外效果。
+    /// 用被救的那名玩家自己的角色当作救人者：它不会因此触发任何额外效果。
     /// </summary>
     private static void DeathPostfix(MethodBase __originalMethod, object? __state, ref bool __result, ref AbstractModel? preventer)
     {
@@ -362,7 +460,7 @@ internal static class TalentEffects
         if (__result == before || preventer != null) return;
         try
         {
-            preventer = MyPlayer()?.Character;
+            preventer = Who.OfCreature(Dyn.ArgOf<Creature>(Args(__state)))?.Character ?? Who.Local()?.Character;
         }
         catch (Exception e)
         {
@@ -419,39 +517,43 @@ internal static class TalentEffects
     // 各个效果
     // ======================================================================
 
-    /// <summary>飞刀（小刀 +1）、王权（君主之刃 +5）、生死与共（Osty +2）。</summary>
+    /// <summary>飞刀（小刀 +1）、王权（君主之刃 +5）、生死与共（Osty +2）。按出牌/出手的那名玩家的天赋算。</summary>
     private static decimal OnModifyDamage(MethodBase m, object?[] args, decimal result)
     {
-        if (Rec == null) return result;
+        if (!AnyTalents) return result;
         // 游戏会分“加法”和“乘法”两步算伤害；只在加法这一步加，这样后面的易伤等倍率也会算上
         var hookType = Dyn.Arg(m, args, "modifyDamageHookType")?.ToString();
         if (hookType != null && !(hookType.Contains("Additive") || hookType.Contains("All"))) return result;
 
-        var player = MyPlayer();
-        if (player == null) return result;
         var bonus = 0m;
-        if (Dyn.Arg(m, args, "cardSource") is CardModel card && ReferenceEquals(Compat.Prop(card, "Owner"), player))
+        if (Dyn.Arg(m, args, "cardSource") is CardModel card)
         {
             var n = card.GetType().Name;
-            if (n == "Shiv" && Has("Silent", "flyingknife")) bonus += 1;
-            if (n == "SovereignBlade" && Has("Regent", "sovereignty")) bonus += 5;
+            if (n is "Shiv" or "SovereignBlade")
+            {
+                var owner = Who.OfCard(card);
+                if (n == "Shiv" && Who.Has(owner, "Silent", "flyingknife")) bonus += 1;
+                if (n == "SovereignBlade" && Who.Has(owner, "Regent", "sovereignty")) bonus += 5;
+            }
         }
 
-        if (Has("Necrobinder", "together") && Dyn.Arg(m, args, "dealer") is Creature dealer &&
-            ReferenceEquals(dealer, Compat.Prop(player, "Osty")))
-            bonus += 2;
+        if (Dyn.Arg(m, args, "dealer") is Creature dealer && Who.Anyone("Necrobinder", "together"))
+        {
+            var owner = Who.OfOsty(dealer);
+            if (owner != null && Who.Has(owner, "Necrobinder", "together")) bonus += 2;
+        }
 
         return result + bonus;
     }
 
-    /// <summary>喘息：在篝火休息时多回复 5%/10% 最大生命。</summary>
+    /// <summary>喘息：在篝火休息时多回复 5%/10% 最大生命（按休息的那名玩家）。</summary>
     private static decimal OnModifyHeal(MethodBase m, object?[] args, decimal result)
     {
-        var lv = Lv("body.breather");
-        if (lv <= 0 || result <= 0 || Compat.InCombat()) return result;
-        var me = Me();
-        if (me == null || !ReferenceEquals(Dyn.ArgOf<Creature>(args), me)) return result;
-        decimal max = me.MaxHp;
+        if (!AnyTalents || result <= 0 || Compat.InCombat()) return result;
+        var creature = Dyn.ArgOf<Creature>(args);
+        var lv = Who.Level(Who.OfCreature(creature), "body.breather");
+        if (lv <= 0 || creature == null) return result;
+        decimal max = creature.MaxHp;
         // 游戏专门算“篝火休息回多少血”的钩子可以直接用；通用的回血钩子只认篝火里的大额回血
         if (m.Name != "ModifyRestSiteHealAmount" && (RunFlow.RoomKindNow() != "RestSite" || result < max * 0.2m)) return result;
         var extra = Math.Round(max * 0.05m * lv, MidpointRounding.AwayFromZero);
@@ -459,33 +561,35 @@ internal static class TalentEffects
         return result + extra;
     }
 
-    /// <summary>不屈：每局一次，受到致命伤害时保留 1 点生命并回复 10% 最大生命。</summary>
+    /// <summary>不屈：每局一次，受到致命伤害时保留 1 点生命并回复 10% 最大生命（每名玩家各一次）。</summary>
     private static bool OnShouldDie(MethodBase m, object?[] args, bool result)
     {
-        var rec = Rec;
-        if (rec == null || rec.UndyingUsed || Lv("body.undying") <= 0) return result;
-        var me = Me();
-        if (me == null || !ReferenceEquals(Dyn.ArgOf<Creature>(args), me)) return result;
+        if (!AnyTalents) return result;
+        var creature = Dyn.ArgOf<Creature>(args);
+        var p = Who.OfCreature(creature);
+        if (p == null || creature == null || Who.Level(p, "body.undying") <= 0) return result;
+        var flags = Who.FlagsOf(p);
+        if (flags == null || flags.UndyingUsed) return result;
 
         var preventStyle = m.Name.Contains("Prevent");
         var willDie = preventStyle ? !result : result;
         if (!willDie) return result;
 
-        rec.UndyingUsed = true;
+        flags.UndyingUsed = true;
         LegacyStore.Save();
-        var hp = Math.Max(1, 1 + (int)Math.Round(me.MaxHp * 0.1m, MidpointRounding.AwayFromZero));
+        var hp = Math.Max(1, 1 + (int)Math.Round(creature.MaxHp * 0.1m, MidpointRounding.AwayFromZero));
         // 游戏在同一瞬间就会判断输赢，血量必须马上补回来，不能等。
         // 两层保险：①现在立刻设血量；②游戏处理“免死”时（和蜥蜴尾巴同一时机，游戏会等它做完）再补一次。
-        _undyingTarget = me;
-        _undyingHp = hp;
-        RestoreNow(me, hp);
-        LgUi.Toast("传承·不屈：挺住了！保留生命并回复 10% 最大生命（本局已用）");
-        ModEntry.Log.Info($"Undying triggered via {m.Name}; HP now {me.CurrentHp}");
+        UndyingTargets[creature] = hp;
+        RestoreNow(creature, hp);
+        if (Who.IsLocal(p)) LgUi.Toast("传承·不屈：挺住了！保留生命并回复 10% 最大生命（本局已用）");
+        else LgUi.Toast("传承·不屈：队友挺住了！");
+        ModEntry.Log.Info($"Undying triggered via {m.Name}{Tag(p)}; HP now {creature.CurrentHp}");
         return preventStyle;
     }
 
-    private static Creature? _undyingTarget;
-    private static int _undyingHp;
+    /// <summary>不屈刚救下、等着补血的玩家：角色 → 要补到的血量。</summary>
+    private static readonly Dictionary<object, int> UndyingTargets = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>立刻把血量设回来。游戏的“设定血量”命令没有马上生效的话，直接改血量数值。</summary>
     private static void RestoreNow(Creature me, int hp)
@@ -532,10 +636,8 @@ internal static class TalentEffects
     /// </summary>
     private static Func<Task>? OnPreventedDeath(MethodBase m, object?[] args)
     {
-        var target = _undyingTarget;
-        if (target == null || !ReferenceEquals(Dyn.Arg(m, args, "creature"), target)) return null;
-        _undyingTarget = null;
-        var hp = _undyingHp;
+        if (Dyn.Arg(m, args, "creature") is not Creature target || !UndyingTargets.TryGetValue(target, out var hp)) return null;
+        UndyingTargets.Remove(target);
         return async () =>
         {
             var before = target.CurrentHp;
@@ -544,20 +646,22 @@ internal static class TalentEffects
         };
     }
 
-    /// <summary>熟客（商品 -5%/-10%）、断舍离（删牌 -25%）。</summary>
+    /// <summary>熟客（商品 -5%/-10%）、断舍离（删牌 -25%）。按买东西的那名玩家的天赋算。</summary>
     private static decimal OnPrice(MethodBase m, object?[] args, decimal result)
     {
-        if (Rec == null || result <= 0) return result;
+        if (!AnyTalents || result <= 0) return result;
+        var buyer = Dyn.ArgOf<Player>(args) ?? (Who.Coop ? null : Who.Local());
+        if (Who.LevelsOf(buyer) == null) return result;
         var entry = args.FirstOrDefault(a => a != null && a.GetType().Name.Contains("Merchant"));
         var isRemoval = m.Name.Contains("Removal") || (entry?.GetType().Name.Contains("Removal") ?? false);
         if (isRemoval)
         {
-            if (Lv("wealth.declutter") <= 0) return result;
+            if (Who.Level(buyer, "wealth.declutter") <= 0) return result;
             Note("断舍离：删牌 -25%");
             return Math.Round(result * 0.75m, MidpointRounding.AwayFromZero);
         }
 
-        var lv = Lv("wealth.regular");
+        var lv = Who.Level(buyer, "wealth.regular");
         if (lv <= 0) return result;
         Note($"熟客：商品 -{5 * lv}%");
         return Math.Round(result * (1 - 0.05m * lv), MidpointRounding.AwayFromZero);
@@ -566,12 +670,13 @@ internal static class TalentEffects
     /// <summary>焚尽：每消耗 1 张牌获得 2 点格挡，每场最多 5 次。</summary>
     private static Func<Task>? OnExhausted(MethodBase m, object?[] args)
     {
-        if (!Has("Ironclad", "burnout") || _burnoutCount >= 5) return null;
-        var player = MyPlayer();
-        var me = player?.Creature;
-        var card = Dyn.ArgOf<CardModel>(args);
-        if (me == null || (card != null && !ReferenceEquals(Compat.Prop(card, "Owner"), player))) return null;
-        _burnoutCount++;
+        if (!AnyTalents) return null;
+        var p = Who.OfCard(Dyn.ArgOf<CardModel>(args)) ?? (Who.Coop ? null : Who.Local());
+        if (p == null || !Who.Has(p, "Ironclad", "burnout")) return null;
+        var f = F(p);
+        var me = p.Creature;
+        if (me == null || f.Burnout >= 5) return null;
+        f.Burnout++;
         Note("焚尽：消耗得格挡");
         return () => Cmds.Block(me, 2);
     }
@@ -579,21 +684,24 @@ internal static class TalentEffects
     /// <summary>余电：每场战斗第一次激发充能球时抽 1 张牌。</summary>
     private static Func<Task>? OnEvoked(MethodBase m, object?[] args)
     {
-        if (!Has("Defect", "residual") || _residualUsed) return null;
-        var player = MyPlayer();
-        if (player == null) return null;
-        _residualUsed = true;
+        if (!AnyTalents) return null;
+        var orb = args.FirstOrDefault(a => a != null && a.GetType().Name.Contains("Orb"));
+        var p = Compat.Prop(orb, "Owner") as Player ?? OnlyOneWith("Defect", "residual");
+        if (p == null || !Who.Has(p, "Defect", "residual") || F(p).Residual) return null;
+        F(p).Residual = true;
         Note("余电：第一次激发抽 1 张");
-        return () => Cmds.Draw(player, 1);
+        return () => Cmds.Draw(p, 1);
     }
 
     /// <summary>淬炼：每场战斗第一次锻造时多锻造 3 点（在游戏的“锻造”动作开始前改数值）。</summary>
-    private static void ForgePrefix(ref decimal amount)
+    private static void ForgePrefix(ref decimal amount, Player? player)
     {
         try
         {
-            if (!Has("Regent", "temper") || _temperUsed || amount <= 0 || !Compat.InCombat()) return;
-            _temperUsed = true;
+            if (!AnyTalents || amount <= 0 || !Compat.InCombat()) return;
+            var p = player ?? OnlyOneWith("Regent", "temper");
+            if (p == null || !Who.Has(p, "Regent", "temper") || F(p).Temper) return;
+            F(p).Temper = true;
             amount += 3;
             Note("淬炼：第一次锻造 +3");
         }
@@ -607,52 +715,61 @@ internal static class TalentEffects
 
     private static Func<Task>? OnPowerChanged(MethodBase m, object?[] args)
     {
-        if (Rec == null || Cmds.OwnApply > 0) return null;
+        if (!AnyTalents || Cmds.OwnApply > 0) return null;
         var power = Dyn.ArgOf<PowerModel>(args);
         if (power == null) return null;
         var amount = Dyn.Arg(m, args, "amount") is decimal d ? d : 0m;
         var applier = Dyn.Arg(m, args, "applier") as Creature;
         var owner = Compat.Prop(power, "Owner") as Creature;
-        var player = MyPlayer();
-        var me = player?.Creature;
-        if (player == null || me == null) return null;
         var name = power.GetType().Name;
         Func<Task>? work = null;
 
-        // 箭矢被拔出：敌人身上的“穿刺”减少（只在游戏没有“拔出箭矢”事件时用这个办法）
-        if (!_arrowHookFound && name == "ImpaledPower" && amount < 0 && !ReferenceEquals(owner, me) && Has("Fool", "recovered") && !_recoveredUsed)
+        // 箭矢被拔出：敌人身上的“穿刺”减少（只在游戏没有“拔出箭矢”事件、而且是单人时用这个办法）
+        if (!_arrowHookFound && !Who.Coop && name == "ImpaledPower" && amount < 0)
         {
-            _recoveredUsed = true;
-            Note("失而复得：第一次拔出箭矢 +1 能量");
-            work = Combine(work, () => Cmds.Energy(player, 1));
+            var me = Who.Local();
+            if (me != null && !ReferenceEquals(owner, me.Creature) && Who.Has(me, "Fool", "recovered") && !F(me).Recovered)
+            {
+                F(me).Recovered = true;
+                Note("失而复得：第一次拔出箭矢 +1 能量");
+                work = Combine(work, () => Cmds.Energy(me, 1));
+            }
         }
 
-        if (name == "PoisonPower" && amount > 0 && ReferenceEquals(applier, me) && owner != null && !ReferenceEquals(owner, me) &&
-            Has("Silent", "thickpoison") && !_thickPoisonUsed)
+        // 浓毒：玩家第一次让敌人中毒，额外 +2
+        if (name == "PoisonPower" && amount > 0 && applier != null && owner != null && !ReferenceEquals(owner, applier) && Who.OfCreature(owner) == null)
         {
-            _thickPoisonUsed = true;
-            Note("浓毒：第一次中毒额外 +2");
-            var target = owner;
-            work = Combine(work, () => Cmds.Power(target, "PoisonPower", 2, me));
+            var p = Who.OfCreature(applier);
+            if (p != null && Who.Has(p, "Silent", "thickpoison") && !F(p).ThickPoison)
+            {
+                F(p).ThickPoison = true;
+                Note("浓毒：第一次中毒额外 +2");
+                var target = owner;
+                var source = applier;
+                work = Combine(work, () => Cmds.Power(target, "PoisonPower", 2, source));
+            }
         }
 
         return work;
     }
 
     /// <summary>旋律（余音：每场第一次；和声：每回合第一次）。</summary>
-    private static Func<Task>? MelodyWork(Player player, Creature me)
+    private static Func<Task>? MelodyWork(Player p)
     {
+        var me = p.Creature;
+        if (me == null) return null;
+        var f = F(p);
         Func<Task>? work = null;
-        if (Has("Fool", "echo") && !_echoUsed)
+        if (Who.Has(p, "Fool", "echo") && !f.Echo)
         {
-            _echoUsed = true;
+            f.Echo = true;
             Note("余音：第一次旋律抽 1 张");
-            work = Combine(work, () => Cmds.Draw(player, 1));
+            work = Combine(work, () => Cmds.Draw(p, 1));
         }
 
-        if (Has("Fool", "harmony") && !_harmonyThisTurn)
+        if (Who.Has(p, "Fool", "harmony") && !f.Harmony)
         {
-            _harmonyThisTurn = true;
+            f.Harmony = true;
             Note("和声：本回合第一次旋律得 3 格挡");
             work = Combine(work, () => Cmds.Block(me, 3));
         }
@@ -670,15 +787,19 @@ internal static class TalentEffects
     /// </summary>
     private static Func<Task>? OnCardPlayed(MethodBase m, object?[] args)
     {
-        if (_melodyBroken || Rec?.Character != "Fool" || !(Has("Fool", "echo") || Has("Fool", "harmony"))) return null;
-        if (_echoUsed && _harmonyThisTurn) return null;
-        var player = MyPlayer();
-        var me = player?.Creature;
-        if (player == null || me == null) return null;
+        if (_melodyBroken || !AnyTalents) return null;
+        var cardPlay = args.FirstOrDefault(a => a?.GetType().Name == "CardPlay");
+        var p = Who.OfCard(Compat.Prop(cardPlay, "Card")) ?? Compat.Prop(cardPlay, "Player") as Player
+                ?? (Who.Coop ? OnlyOneWith("Fool", "echo") ?? OnlyOneWith("Fool", "harmony") : Who.Local());
+        if (p == null) return null;
+        var echo = Who.Has(p, "Fool", "echo");
+        var harmony = Who.Has(p, "Fool", "harmony");
+        var f = F(p);
+        if ((!echo || f.Echo) && (!harmony || f.Harmony)) return null;
         return async () =>
         {
             _melodyCmd ??= Dyn.GameAssembly.GetType("MegaCrit.Sts2.Core.Commands.MelodyCmd") ?? Dyn.GameType("MelodyCmd");
-            var r = Dyn.Call(_melodyCmd, "MelodiesThisTurn", new object?[] { player });
+            var r = Dyn.Call(_melodyCmd, "MelodiesThisTurn", new object?[] { p });
             if (r is not int n)
             {
                 _melodyBroken = true;
@@ -686,10 +807,10 @@ internal static class TalentEffects
                 return;
             }
 
-            if (n <= _melodiesSeen) return;
+            if (n <= f.Melodies) return;
             if (MelodyCountsLogged.Add(n)) ModEntry.Log.Info($"Fool melodies this turn: {n}");
-            _melodiesSeen = n;
-            var work = MelodyWork(player, me);
+            f.Melodies = n;
+            var work = MelodyWork(p);
             if (work != null) await work();
         };
     }
@@ -699,22 +820,24 @@ internal static class TalentEffects
     /// <summary>失而复得：每场战斗第一次拔出箭矢时，获得 1 点能量（游戏的“拔出箭矢”事件）。</summary>
     private static Func<Task>? OnArrowDislodged(MethodBase m, object?[] args)
     {
-        if (!Has("Fool", "recovered") || _recoveredUsed) return null;
-        var player = MyPlayer();
-        if (player == null) return null;
-        _recoveredUsed = true;
+        if (!AnyTalents) return null;
+        var arrow = args.FirstOrDefault(a => a?.GetType().Name == "ArrowSlot");
+        var p = Who.OfCard(Dyn.ArgOf<CardModel>(args)) ?? Compat.Prop(arrow, "Owner") as Player ?? OnlyOneWith("Fool", "recovered");
+        if (p == null || !Who.Has(p, "Fool", "recovered") || F(p).Recovered) return null;
+        F(p).Recovered = true;
         Note("失而复得：第一次拔出箭矢 +1 能量");
-        return () => Cmds.Energy(player, 1);
+        return () => Cmds.Energy(p, 1);
     }
 
     /// <summary>浴血：每场战斗第一次因自己的牌失去生命时，获得 2 点力量。</summary>
     private static Func<Task>? OnDamageReceived(MethodBase m, object?[] args)
     {
-        if (!Has("Ironclad", "bloodbath") || _bloodbathUsed) return null;
-        var me = Me();
+        if (!AnyTalents) return null;
         var target = Dyn.Arg(m, args, "target") as Creature;
         var dealer = Dyn.Arg(m, args, "dealer") as Creature;
-        if (me == null || !ReferenceEquals(target, me) || !ReferenceEquals(dealer, me)) return null;
+        if (target == null || !ReferenceEquals(target, dealer)) return null;
+        var p = Who.OfCreature(target);
+        if (p == null || !Who.Has(p, "Ironclad", "bloodbath") || F(p).Bloodbath) return null;
         var result = Dyn.Arg(m, args, "result");
         var lost = 1;
         foreach (var prop in new[] { "UnblockedDamage", "HpLost", "HpLoss", "DamageTaken", "TotalDamage" })
@@ -726,12 +849,12 @@ internal static class TalentEffects
         }
 
         if (lost <= 0) return null;
-        _bloodbathUsed = true;
+        F(p).Bloodbath = true;
         Note("浴血：第一次自残得 2 力量");
-        return () => Cmds.Power(me, "StrengthPower", 2, me);
+        return () => Cmds.Power(target, "StrengthPower", 2, target);
     }
 
-    private static Func<Task> Combine(Func<Task>? a, Func<Task> b) =>
+    internal static Func<Task> Combine(Func<Task>? a, Func<Task> b) =>
         a == null ? b : async () =>
         {
             await a();

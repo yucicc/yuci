@@ -101,7 +101,8 @@ internal static class RewardEffects
         var prefix = new HarmonyMethod(typeof(RewardEffects).GetMethod(nameof(KeenEyePrefix), Dyn.Statics));
         foreach (var c in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
         {
-            if (!c.GetParameters().Any(p => p.Name == "cardCount" && p.ParameterType == typeof(int))) continue;
+            if (!c.GetParameters().Any(p => p.Name == "cardCount" && p.ParameterType == typeof(int)) ||
+                !c.GetParameters().Any(p => p.Name == "player" && p.ParameterType == typeof(Player))) continue;
             try
             {
                 harmony.Patch(c, prefix: prefix);
@@ -130,13 +131,14 @@ internal static class RewardEffects
 
     private static int CurrentAct() => RunFlow.LiveState()?.CurrentActIndex ?? -1;
 
-    /// <summary>本幕还能刷新几次。</summary>
+    /// <summary>本幕还能刷新几次（联机时暂不生效）。</summary>
     internal static int RethinkLeft()
     {
         var rec = Rec;
         var lv = rec?.Level("mind.rethink") ?? 0;
-        if (rec == null || lv <= 0) return 0;
-        var used = rec.RethinkAct == CurrentAct() ? rec.RethinkUsed : 0;
+        if (rec == null || rec.Multiplayer || lv <= 0) return 0;
+        var f = rec.FlagsFor("local");
+        var used = f.RethinkAct == CurrentAct() ? f.RethinkUsed : 0;
         return Math.Max(0, lv - used);
     }
 
@@ -151,7 +153,7 @@ internal static class RewardEffects
     {
         if (_probing) return;
         var rec = Rec;
-        if (rec == null || rec.Level("mind.rethink") <= 0 || !IsMine(reward)) return;
+        if (rec == null || rec.Multiplayer || rec.Level("mind.rethink") <= 0 || !IsMine(reward)) return;
 
         var can = Compat.Bool(reward, "CanReroll");
         var left = RethinkLeft();
@@ -259,13 +261,14 @@ internal static class RewardEffects
                 SetField(__instance, "<RerollOptions>k__BackingField", options);
 
             var act = CurrentAct();
-            if (rec.RethinkAct != act)
+            var f = rec.FlagsFor("local");
+            if (f.RethinkAct != act)
             {
-                rec.RethinkAct = act;
-                rec.RethinkUsed = 0;
+                f.RethinkAct = act;
+                f.RethinkUsed = 0;
             }
 
-            rec.RethinkUsed++;
+            f.RethinkUsed++;
             LegacyStore.Save();
             __state = new RerollRun { Before = Cards(__instance), WasRerolled = Compat.Bool(__instance, "_hasBeenRerolled") };
         }
@@ -289,7 +292,7 @@ internal static class RewardEffects
             {
                 // 游戏规定每份奖励只能刷新一次：这次没换成，次数退回去
                 _oncePerReward = true;
-                rec.RethinkUsed = Math.Max(0, rec.RethinkUsed - 1);
+                rec.FlagsFor("local").RethinkUsed = Math.Max(0, rec.FlagsFor("local").RethinkUsed - 1);
                 LegacyStore.Save();
                 SetBool(__instance, "CanReroll", false);
                 ModEntry.Log.Info("Rethink: this game version allows one reroll per reward; use refunded");
@@ -397,11 +400,12 @@ internal static class RewardEffects
     // 慧眼：Boss 战后的卡牌奖励多 1 个选项
     // ======================================================================
 
-    private static void KeenEyePrefix(ref int cardCount)
+    private static void KeenEyePrefix(ref int cardCount, Player? player)
     {
         try
         {
-            if ((Rec?.Level("mind.keeneye") ?? 0) <= 0 || cardCount <= 0) return;
+            // 联机时每名玩家的奖励各算各的：看这份奖励属于谁
+            if (cardCount <= 0 || Who.Level(player ?? Who.Local(), "mind.keeneye") <= 0) return;
             if (RunFlow.RoomKindNow() != "Boss") return;
             cardCount += 1;
             TalentEffects.Note("慧眼：Boss 卡牌奖励 +1 选项");
@@ -423,7 +427,7 @@ internal static class RewardEffects
         ModEntry.Safe("tradeoff", () =>
         {
             var rec = Rec;
-            if (rec == null || rec.Level("mind.tradeoff") <= 0 || !IsMine(__instance)) return;
+            if (rec == null || rec.Multiplayer || rec.Level("mind.tradeoff") <= 0 || !IsMine(__instance)) return;
             if (SkipPaid.TryGetValue(__instance, out _)) return;
             var player = MyPlayer();
             if (player == null) return;
@@ -440,6 +444,7 @@ internal static class RewardEffects
     /// <summary>游戏的“领取了奖励”事件：跳过后又回去拿了牌，把金币退回。</summary>
     internal static Func<Task>? OnRewardTaken(MethodBase m, object?[] args)
     {
+        if (Who.Coop) return null;
         var reward = args.FirstOrDefault(a => a != null && !a.GetType().IsValueType && SkipPaid.TryGetValue(a, out _));
         if (reward == null) return null;
         SkipPaid.Remove(reward);

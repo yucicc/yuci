@@ -69,7 +69,7 @@ internal static class StartChoices
         LgUi.Toast($"传承·应急药囊：获得药水「{Compat.NameOf(potion)}」");
     }
 
-    private static List<PotionModel> PotionCandidates(RunState state, Player player)
+    private static List<PotionModel> PotionCandidates(RunState state, Player player, bool coop = false)
     {
         var all = Compat.FromPools<PotionModel>(Compat.ModelDbCollection("AllSharedPotionPools"), "AllPotions");
         all.AddRange(Compat.FromPools<PotionModel>(new[] { Compat.Prop(player.Character, "PotionPool") }, "AllPotions"));
@@ -79,6 +79,8 @@ internal static class StartChoices
             .Where(p => Compat.RarityOf(p) is "Common" or "Uncommon")
             .GroupBy(Compat.IdOf).Select(g => g.First())
             .ToList();
+        // 联机：不按本机解锁情况筛选，并按编号排好，保证每台电脑的候选完全一样
+        if (coop) return good.OrderBy(Compat.IdOf, StringComparer.Ordinal).ToList();
         var allowed = good.Where(p => Compat.Allowed(p, state)).ToList();
         return allowed.Count > 0 ? allowed : good;
     }
@@ -124,7 +126,7 @@ internal static class StartChoices
         LgUi.Toast($"传承·传家之宝：获得遗物「{Compat.NameOf(chosen)}」");
     }
 
-    private static List<RelicModel> RelicCandidates(RunState state, Player player)
+    private static List<RelicModel> RelicCandidates(RunState state, Player player, bool coop = false)
     {
         var all = Compat.FromPools<RelicModel>(Compat.ModelDbCollection("AllSharedRelicPools"), "AllRelics");
         all.AddRange(Compat.FromPools<RelicModel>(new[] { Compat.Prop(player.Character, "RelicPool") }, "AllRelics"));
@@ -135,6 +137,7 @@ internal static class StartChoices
             .Where(r => Compat.RarityOf(r) == "Common" && !owned.Contains(Compat.IdOf(r)))
             .GroupBy(Compat.IdOf).Select(g => g.First())
             .ToList();
+        if (coop) return commons.OrderBy(Compat.IdOf, StringComparer.Ordinal).ToList();
         var allowed = commons.Where(r => Compat.Allowed(r, state)).ToList();
         return allowed.Count > 0 ? allowed : commons;
     }
@@ -143,7 +146,7 @@ internal static class StartChoices
 
     private static async Task ChooseCard(StartStep step, RunState state, Player player)
     {
-        var pool = CardCandidates(state, player);
+        var pool = CardCandidates(state, player, false);
         if (pool.Count == 0)
         {
             ModEntry.Log.Warn("No card candidates");
@@ -186,7 +189,7 @@ internal static class StartChoices
     /// <summary>老主顾的赠品：从 3 张本角色的普通/罕见牌里免费选 1 张（可以跳过）。</summary>
     public static async Task PatronGift(RunState state, Player player)
     {
-        var pool = CardCandidates(state, player, "Common", "Uncommon");
+        var pool = CardCandidates(state, player, false, "Common", "Uncommon");
         if (pool.Count == 0)
         {
             LgUi.Toast("传承·老主顾的赠品：没找到可用的牌");
@@ -209,7 +212,7 @@ internal static class StartChoices
         LgUi.Toast($"传承·老主顾的赠品：「{Compat.NameOf(chosen)}」加入牌组");
     }
 
-    private static List<CardModel> CardCandidates(RunState state, Player player, params string[] rarities)
+    private static List<CardModel> CardCandidates(RunState state, Player player, bool coop, params string[] rarities)
     {
         if (rarities.Length == 0) rarities = new[] { "Common" };
         var pool = Compat.Prop(player.Character, "CardPool");
@@ -228,6 +231,7 @@ internal static class StartChoices
             .Where(c => rarities.Contains(Compat.RarityOf(c)))
             .GroupBy(Compat.IdOf).Select(g => g.First())
             .ToList();
+        if (coop) return commons.OrderBy(Compat.IdOf, StringComparer.Ordinal).ToList();
         var allowed = commons.Where(c => Compat.Allowed(c, state)).ToList();
         return allowed.Count >= 3 ? allowed : commons;
     }
@@ -293,6 +297,48 @@ internal static class StartChoices
         }
 
         return (false, null);
+    }
+
+    // ---------- 联机：自动选（用这一局的种子 + 玩家编号算随机数，每台电脑算出来一样） ----------
+
+    internal static PotionModel? AutoPotion(RunState state, Player player, System.Random rng)
+    {
+        var pool = PotionCandidates(state, player, coop: true);
+        return pool.Count == 0 ? null : pool[rng.Next(pool.Count)];
+    }
+
+    internal static RelicModel? AutoRelic(RunState state, Player player, System.Random rng)
+    {
+        var pool = RelicCandidates(state, player, coop: true);
+        return pool.Count == 0 ? null : pool[rng.Next(pool.Count)];
+    }
+
+    internal static CardModel? AutoCard(RunState state, Player player, System.Random rng, params string[] rarities)
+    {
+        var pool = CardCandidates(state, player, true, rarities);
+        return pool.Count == 0 ? null : pool[rng.Next(pool.Count)];
+    }
+
+    /// <summary>精简：优先移除一张基础打击，没有就移除基础防御。</summary>
+    internal static CardModel? AutoRemoveTarget(Player player)
+    {
+        var basics = player.Deck.Cards.Where(c => Compat.RarityOf(c) == "Basic").ToList();
+        return basics.FirstOrDefault(c => Compat.IdOf(c).ToUpperInvariant().Contains("STRIKE"))
+               ?? basics.FirstOrDefault(c => Compat.IdOf(c).ToUpperInvariant().Contains("DEFEND"))
+               ?? basics.FirstOrDefault();
+    }
+
+    /// <summary>温故：在能升级的初始牌里随机挑几张。</summary>
+    internal static List<CardModel> AutoUpgradeTargets(Player player, int count, System.Random rng)
+    {
+        var candidates = player.Deck.Cards.Where(c => Compat.RarityOf(c) == "Basic" && c.IsUpgradable).ToList();
+        return candidates
+            .Select(c => (card: c, key: rng.Next()))
+            .ToList()
+            .OrderBy(x => x.key)
+            .Take(count)
+            .Select(x => x.card)
+            .ToList();
     }
 
     private static void Forget(RunState state, CardModel card)

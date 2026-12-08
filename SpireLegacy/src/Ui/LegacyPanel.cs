@@ -712,6 +712,7 @@ internal static class LegacyPanel
         if (t.Branch == Branch.Character && t.Style.Length > 0) tags.AddChild(LgUi.Pill(t.Style, Pal.Dim));
         if (!t.Implemented) tags.AddChild(LgUi.Pill("开发中", Pal.Faint));
         if (t.Experimental) tags.AddChild(LgUi.Pill("试验中", Pal.Ember));
+        if (t.CoopNote.Length > 0) tags.AddChild(LgUi.Pill(t.CoopNote, Pal.Dim));
         nameCol.AddChild(tags);
         top.AddChild(nameCol);
         d.AddChild(top);
