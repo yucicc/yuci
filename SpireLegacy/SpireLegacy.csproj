@@ -18,7 +18,7 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <NoWarn>$(NoWarn);MSB3270;CS1591;CS4014</NoWarn>
-    <Version>0.3.1</Version>
+    <Version>0.4.0</Version>
   </PropertyGroup>
 
   <!-- 游戏目录：安装脚本会用 -p:Sts2Path=... 传进来；这里只是默认值 -->

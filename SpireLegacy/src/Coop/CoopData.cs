@@ -51,6 +51,40 @@ internal static class CoopCodec
         return result;
     }
 
+    /// <summary>
+    /// 每个角色下一局会带的天赋：“角色>编号=等级;编号=等级/角色>……”，按角色排序。
+    /// 联机大厅里还不知道最后选哪个角色，所以 6 个角色的搭配都发；开局时再按实际角色挑。
+    /// </summary>
+    public static string EncodeLoadouts(IReadOnlyDictionary<string, Dictionary<string, int>> byCharacter) =>
+        string.Join("/", byCharacter
+            .Where(kv => IsCharacterKey(kv.Key))
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => kv.Key + ">" + EncodeLevels(kv.Value)));
+
+    public static Dictionary<string, Dictionary<string, int>> DecodeLoadouts(string? text)
+    {
+        var result = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(text)) return result;
+        foreach (var part in text.Split('/'))
+        {
+            var gt = part.IndexOf('>');
+            if (gt <= 0) continue;
+            var character = part.Substring(0, gt);
+            if (IsCharacterKey(character)) result[character] = DecodeLevels(part.Substring(gt + 1));
+        }
+
+        return result;
+    }
+
+    /// <summary>按这一局实际玩的角色挑出一名玩家带的天赋（MOD 角色用 "*" 那一套）。</summary>
+    public static Dictionary<string, int> PickLoadout(IReadOnlyDictionary<string, Dictionary<string, int>> byCharacter, string character)
+    {
+        if (character.Length > 0 && byCharacter.TryGetValue(character, out var mine)) return new Dictionary<string, int>(mine);
+        return byCharacter.TryGetValue("*", out var other) ? new Dictionary<string, int>(other) : new Dictionary<string, int>();
+    }
+
+    private static bool IsCharacterKey(string key) => key == "*" || IsPlainId(key);
+
     /// <summary>全队名单：第一行是这一局的种子，后面每行一名玩家：编号|版本|是否开启|天赋。</summary>
     public static string EncodeRoster(string runKey, IEnumerable<CoopEntry> entries)
     {

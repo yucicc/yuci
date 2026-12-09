@@ -235,14 +235,16 @@ internal static class RunFlow
         var players = state.Players.Count();
         if (players > 1) return StartCoopRun(state, key, player);
         var off = OffReason(state, players);
+        var character = CharacterKeyOf(player.Character);
         var rec = new ActiveRunRecord
         {
             RunKey = key,
-            Character = CharacterKeyOf(player.Character),
+            Character = character,
             Multiplayer = players > 1,
             TalentsOn = off.Length == 0,
             OffReason = off,
-            Levels = new Dictionary<string, int>(LegacyStore.Data.Levels),
+            // 只带这个角色携带方案里的天赋（负重规则见 Loadout.cs）
+            Levels = LegacyStore.EquippedLevels(character),
             StartedUtc = DateTime.UtcNow.ToString("o"),
             Confirmed = true,
         };
@@ -256,23 +258,29 @@ internal static class RunFlow
 
         LegacyStore.PutRun(rec);
         LegacyStore.Save();
+        var used = rec.TalentsOn ? Loadout.LoadOf(rec.Levels.Keys) : 0;
+        var light = (int)Math.Round(EmberMath.LightBonus(used) * 100);
         ModEntry.Log.Info(
             $"New run {key}: character={rec.Character}, talents={(rec.TalentsOn ? "on" : "off (" + off + ")")}, " +
+            $"load {used}/{LegacyStore.Data.LoadLimit} [{CoopCodec.EncodeLevels(rec.Levels)}], " +
             $"instant=[{string.Join(", ", gains)}], steps=[{string.Join(", ", rec.Steps.Select(s => s.Kind))}]");
 
         string msg;
         if (!rec.TalentsOn)
         {
-            msg = $"尖塔传承：本局传承效果关闭（{off}），结束时余烬 +30%";
+            msg = $"尖塔传承：本局传承效果关闭（{off}），结束时余烬 +{light}%";
         }
-        else if (gains.Count == 0 && rec.Steps.Count == 0)
+        else if (rec.Levels.Count == 0)
         {
-            msg = "尖塔传承已启用：本局结束时结算余烬，去主菜单「传承」里学天赋";
+            msg = LegacyStore.Data.Levels.Count > 0
+                ? $"尖塔传承：这个角色没有带天赋（主菜单「传承」里可以搭配），结束时余烬 +{light}%"
+                : $"尖塔传承已启用：本局结束时结算余烬（没带天赋 +{light}%），去主菜单「传承」里学天赋";
         }
         else
         {
-            msg = "尖塔传承生效" + (gains.Count > 0 ? "：" + string.Join("，", gains) : "");
+            msg = $"尖塔传承生效（负重 {used}/{LegacyStore.Data.LoadLimit}）" + (gains.Count > 0 ? "：" + string.Join("，", gains) : "");
             if (rec.Steps.Count > 0) msg += $"。还有 {rec.Steps.Count} 项开局选择，稍后弹出";
+            if (light > 0) msg += $"。少带的负重：结束时余烬 +{light}%";
         }
 
         LgUi.Delay(2.5, () => LgUi.Toast(msg, 6));
@@ -287,12 +295,13 @@ internal static class RunFlow
     /// </summary>
     private static ActiveRunRecord StartCoopRun(RunState state, string key, Player local)
     {
+        var character = CharacterKeyOf(local.Character);
         var rec = new ActiveRunRecord
         {
             RunKey = key,
-            Character = CharacterKeyOf(local.Character),
+            Character = character,
             Multiplayer = true,
-            Levels = new Dictionary<string, int>(LegacyStore.Data.Levels),
+            Levels = LegacyStore.EquippedLevels(character),
             StartedUtc = DateTime.UtcNow.ToString("o"),
             Confirmed = true,
             Coop = CoopSync.BuildRoster(state, local),
@@ -310,7 +319,7 @@ internal static class RunFlow
         var players = state.Players.Count();
         var msg = rec.CoopOn
             ? rec.TalentsOn
-                ? $"尖塔传承（联机）：全队 {players} 人都装了同版本 MOD，各自的天赋都生效。开局奖励在进入第一个房间时发放"
+                ? $"尖塔传承（联机）：全队 {players} 人都装了同版本 MOD，各自带的天赋都生效（你的负重 {Loadout.LoadOf(rec.Levels.Keys)}/{LegacyStore.Data.LoadLimit}）。开局奖励在进入第一个房间时发放"
                 : $"尖塔传承（联机）：你关闭了自己的传承效果，队友的天赋照常生效；结束时你的余烬 +30%"
             : $"尖塔传承（联机）：本局天赋不生效（{rec.OffReason}），结束时余烬 +30%";
         LgUi.Delay(2.5, () => LgUi.Toast(msg, 7));
@@ -475,7 +484,6 @@ internal static class RunFlow
         if (rec.Level(Talents.Medkit) > 0) rec.Steps.Add(new StartStep { Kind = "potion" });
         if (rec.Level(Talents.Heirloom) > 0) rec.Steps.Add(new StartStep { Kind = "relic" });
         if (rec.Level(Talents.Specialty(rec.Character)) > 0) rec.Steps.Add(new StartStep { Kind = "card" });
-        if (rec.Level(Talents.Slim(rec.Character)) > 0) rec.Steps.Add(new StartStep { Kind = "remove" });
         var upgrades = Talents.ReviewUpgrades[Math.Min(rec.Level(Talents.Review), Talents.ReviewUpgrades.Length - 1)];
         if (upgrades > 0) rec.Steps.Add(new StartStep { Kind = "upgrade", Amount = upgrades });
     }

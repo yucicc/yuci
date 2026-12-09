@@ -118,17 +118,6 @@ internal static class CoopStart
             }
         }
 
-        if (L(Talents.Slim(ch)) > 0)
-        {
-            var basic = StartChoices.AutoRemoveTarget(p);
-            if (basic != null)
-            {
-                var name = Compat.NameOf(basic);
-                await CardPileCmd.RemoveFromDeck(new List<CardModel> { basic }, local);
-                got.Add($"移除「{name}」");
-            }
-        }
-
         var upgrades = Talents.ReviewUpgrades[Math.Min(L(Talents.Review), Talents.ReviewUpgrades.Length - 1)];
         if (upgrades > 0)
         {

@@ -4,15 +4,18 @@ namespace SpireLegacy;
 /// 主菜单「传承」界面。
 /// 左边是传承树：「通用传承」页把体魄、财富、智识三条分支并排画成节点连线；
 /// 「角色专精」页先选角色，再看这个角色的专精（两个终极专精画成分叉，二选一）。
-/// 右边是选中天赋的详情卡片和「学习」按钮。整个界面按 1920×1080 设计，自动缩放到你的屏幕。
+/// 右边是选中天赋的详情卡片和「学习」「带上」按钮；下方是携带方案（每个角色单独搭配，受负重上限限制）。
+/// 整个界面按 1920×1080 设计，自动缩放到你的屏幕。
 /// </summary>
 internal static class LegacyPanel
 {
     private const float StageW = 1920;
     private const float StageH = 1080;
     // 左边留出游戏“返回”按钮的位置（它固定在屏幕左侧），右边留出边距
-    private static readonly Rect2 BodyRect = new(150, 196, 1140, 770);
+    private static readonly Rect2 BodyRect = new(150, 196, 1140, 712);
     private static readonly Rect2 CardRect = new(1310, 196, 530, 770);
+    // 传承树下方：携带方案（角色、负重条、提高上限）
+    private static readonly Rect2 BarRect = new(150, 916, 1140, 60);
 
     private static Control? _root;
     private static Control? _stage;
@@ -22,6 +25,7 @@ internal static class LegacyPanel
     private static Label? _emberLabel;
     private static Label? _emberSub;
     private static HBoxContainer? _emberRow;
+    private static HBoxContainer? _bar;
     private static Control? _tip;
     private static Control? _modal;
     private static Godot.Viewport? _viewport;
@@ -30,6 +34,7 @@ internal static class LegacyPanel
     private static bool _charTab;
     private static bool _gallery;
     private static bool _layersLogged;
+    private static bool _charChosen;
     private static string _char = "Fool";
     private static string _selected = Talents.Tough;
     private static string _message = "";
@@ -81,7 +86,22 @@ internal static class LegacyPanel
         card.AddChild(_detail);
         stage.AddChild(card);
 
-        var hint = LgUi.Txt("天赋从下一局开始生效 · 每日挑战、Blitz、Dread、自定义和联机里自动不生效，但照常结算余烬", 18, Pal.Dim);
+        var bar = new PanelContainer { Position = BarRect.Position, Size = BarRect.Size, MouseFilter = Control.MouseFilterEnum.Ignore };
+        bar.AddThemeStyleboxOverride("panel", Skin.Tip(18, 4));
+        _bar = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        _bar.AddThemeConstantOverride("separation", 12);
+        bar.AddChild(_bar);
+        stage.AddChild(bar);
+
+        // 第一次打开时，默认看上一局玩的角色
+        if (!_charChosen)
+        {
+            _charChosen = true;
+            var last = LegacyStore.Data.History.FirstOrDefault()?.Character ?? "";
+            if (Talents.Character(last) is { } info) _char = info.Key;
+        }
+
+        var hint = LgUi.Txt("天赋从下一局开始生效 · 每个角色单独搭配要带的天赋 · 每日挑战、Blitz、Dread、自定义模式里不生效，照常结算余烬", 18, Pal.Dim);
         hint.HorizontalAlignment = Godot.HorizontalAlignment.Center;
         hint.Position = new Vector2(300, 992);
         hint.Size = new Vector2(1320, 30);
@@ -104,6 +124,7 @@ internal static class LegacyPanel
 
         Rebuild();
         LgUi.FadeIn(root, 0.22);
+        if (LegacyStore.Data.Notice.Length > 0) LgUi.Delay(0.35, ShowNotice);
     }
 
     private static void OnRootReady()
@@ -130,6 +151,7 @@ internal static class LegacyPanel
         _emberLabel = null;
         _emberSub = null;
         _emberRow = null;
+        _bar = null;
         _modal = null;
         Views.Clear();
         if (root == null || !GodotObject.IsInstanceValid(root)) return;
@@ -305,7 +327,7 @@ internal static class LegacyPanel
         _charTab = charTab;
         _gallery = gallery;
         _message = "";
-        _selected = charTab ? Talents.Slim(_char) : Talents.Tough;
+        _selected = charTab ? Talents.Specialty(_char) : Talents.Tough;
         LgUi.Defer(Rebuild);
     }
 
@@ -327,6 +349,7 @@ internal static class LegacyPanel
         else BuildGeneralPage(_body);
         RebuildTabs();
         RebuildEmberRow();
+        RebuildLoadBar();
         RebuildDetail();
     }
 
@@ -406,7 +429,7 @@ internal static class LegacyPanel
         {
             if (_char == c.Key) return;
             _char = c.Key;
-            _selected = Talents.Slim(c.Key);
+            _selected = Talents.Specialty(c.Key);
             _message = "";
             LgUi.Defer(Rebuild);
         }, 20, 0, 82);
@@ -550,7 +573,8 @@ internal static class LegacyPanel
 
     private static NodeView MakeNode(TalentDef t, LegacySaveData data)
     {
-        var v = NodeView.Build(t, data, () => t.Id == _selected, Select, ShowTip, HideTip);
+        var equipped = LegacyStore.Level(t.Id) > 0 && LegacyStore.IsEquipped(EquipCharacter(t), t.Id);
+        var v = NodeView.Build(t, data, () => t.Id == _selected, Select, ShowTip, HideTip, equipped);
         Views[t.Id] = v;
         return v;
     }
@@ -639,6 +663,11 @@ internal static class LegacyPanel
 
         var st = LgUi.Para(status, 18, statusColor, 340);
         box.AddChild(st);
+        var ch = EquipCharacter(t);
+        var on = lv > 0 && LegacyStore.IsEquipped(ch, t.Id);
+        box.AddChild(LgUi.Para(
+            $"负重 {t.Load} 点" + (lv > 0 ? on ? $" · {Talents.CharacterName(ch)}已带上" : $" · {Talents.CharacterName(ch)}没带" : ""),
+            18, on ? Pal.Green : Pal.Dim, 340));
         stage.AddChild(panel);
         _tip = panel;
 
@@ -735,6 +764,8 @@ internal static class LegacyPanel
         }
 
         d.AddChild(lvRow);
+        var equipChar = EquipCharacter(t);
+        d.AddChild(LoadRow(t, lv, equipChar));
 
         // 效果：单级天赋直接写；多级天赋列出每一级（已学的标金，下一级高亮）
         if (t.MaxLevel == 1)
@@ -770,7 +801,242 @@ internal static class LegacyPanel
             d.AddChild(costRow);
         }
 
-        d.AddChild(ActionButton(t, state, lv, reason, data));
+        var buttons = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        buttons.AddThemeConstantOverride("separation", 12);
+        var learn = ActionButton(t, state, lv, reason, data);
+        learn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        buttons.AddChild(learn);
+        var equip = EquipButton(t, lv, equipChar);
+        equip.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        buttons.AddChild(equip);
+        d.AddChild(buttons);
+    }
+
+    /// <summary>带天赋时算在哪个角色的携带方案里：角色专精算它自己的角色，通用天赋算正在搭配的角色。</summary>
+    private static string EquipCharacter(TalentDef t) => t.Branch == Branch.Character ? t.CharacterKey : _char;
+
+    /// <summary>详情里的“负重”一行：占几点、这个角色带了没有、带不上的原因。</summary>
+    private static Control LoadRow(TalentDef t, int lv, string ch)
+    {
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 14);
+        row.AddChild(LgUi.Txt("负重", 20, Pal.Dim));
+        row.AddChild(LgUi.Txt($"{t.Load} 点", 24, t.Capstone ? Pal.GoldBright : Pal.Cream, true));
+        var name = Talents.CharacterName(ch);
+        var list = LegacyStore.LoadoutOf(ch);
+        string text;
+        Color color;
+        if (!t.Implemented || lv <= 0)
+        {
+            text = t.Capstone ? "学会后才能带 · 终极每局只能带 1 个" : "学会后才能带";
+            color = Pal.Faint;
+        }
+        else if (list.Contains(t.Id))
+        {
+            text = $"{name}已带上";
+            color = Pal.Green;
+        }
+        else
+        {
+            var why = Loadout.CannotEquip(t, LegacyStore.Data.Levels, list, LegacyStore.Data.LoadLimit, ch, replaceCapstone: true);
+            var other = t.Capstone ? Loadout.CapstoneIn(list) : null;
+            text = why != null ? $"{name}没带 · {why}"
+                : other != null ? $"{name}没带 · 带上会换下「{other.Name}」"
+                : $"{name}没带";
+            color = why != null ? Pal.Red : Pal.Dim;
+        }
+
+        var state = LgUi.Para(text, 19, color);
+        state.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        row.AddChild(state);
+        return row;
+    }
+
+    private static Button EquipButton(TalentDef t, int lv, string ch)
+    {
+        var list = LegacyStore.LoadoutOf(ch);
+        string text;
+        var enabled = false;
+        var primary = false;
+        if (!t.Implemented || lv <= 0)
+        {
+            text = "未学会";
+        }
+        else if (list.Contains(t.Id))
+        {
+            text = "卸  下";
+            enabled = true;
+        }
+        else if (Loadout.CannotEquip(t, LegacyStore.Data.Levels, list, LegacyStore.Data.LoadLimit, ch, replaceCapstone: true) == null)
+        {
+            text = t.Capstone && Loadout.CapstoneIn(list) != null ? "换上终极" : "带  上";
+            enabled = true;
+            primary = true;
+        }
+        else
+        {
+            text = "负重不够";
+        }
+
+        var b = LgUi.Btn(text, () => ToggleEquip(t), 26, 0, 72, primary);
+        b.Disabled = !enabled;
+        return b;
+    }
+
+    private static void ToggleEquip(TalentDef t)
+    {
+        var ch = EquipCharacter(t);
+        string msg;
+        if (LegacyStore.IsEquipped(ch, t.Id)) LegacyStore.Unequip(t, ch, out msg);
+        else LegacyStore.TryEquip(t, ch, out msg);
+        _message = msg;
+        LgUi.Defer(Rebuild);
+    }
+
+    // ---------- 携带方案（树下方的一条） ----------
+
+    private static void RebuildLoadBar()
+    {
+        var bar = _bar;
+        if (bar == null || !GodotObject.IsInstanceValid(bar)) return;
+        foreach (var child in bar.GetChildren())
+        {
+            bar.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var data = LegacyStore.Data;
+        var limit = data.LoadLimit;
+        var used = LegacyStore.UsedLoad(_char);
+
+        // 6 个角色小头像（点一下切换正在搭配的角色）+ 角色名
+        var icons = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        icons.AddThemeConstantOverride("separation", 6);
+        icons.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        foreach (var c in Talents.Characters) icons.AddChild(LoadoutCharButton(c));
+        bar.AddChild(icons);
+        var who = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        who.AddThemeConstantOverride("separation", -4);
+        who.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        who.CustomMinimumSize = new Vector2(96, 0);
+        who.AddChild(LgUi.Txt("携带方案", 15, Pal.Dim, outline: 3));
+        who.AddChild(LgUi.Txt(Talents.CharacterName(_char), 22, Pal.GoldBright, true));
+        bar.AddChild(who);
+
+        var meter = new Control
+        {
+            CustomMinimumSize = new Vector2(Loadout.MaxLimit * MeterCell, 30),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Pass,
+            TooltipText = $"负重：每局能带的天赋。\n天赋占 1 / 3 / 6 点，终极每局只能带 1 个。\n上限 {limit} 点，可以用余烬提高，最高 {Loadout.MaxLimit} 点。\n每个角色单独搭配。",
+        };
+        meter.Draw += () => DrawMeter(meter, used, limit);
+        bar.AddChild(meter);
+        var count = LgUi.Txt($"{used}/{limit}", 25, used > 0 ? Pal.Cream : Pal.Dim, true);
+        count.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        bar.AddChild(count);
+
+        var light = (int)Math.Round(EmberMath.LightBonus(used) * 100);
+        var bonus = LgUi.Txt($"轻装 +{light}%", 19, light > 0 ? Pal.Ember : Pal.Dim);
+        bonus.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        bonus.MouseFilter = Control.MouseFilterEnum.Pass;
+        bonus.TooltipText = $"轻装奖励：每少带 1 点负重（按 {Loadout.MaxLimit} 点算），这局结算余烬 +3%。\n什么都不带（或选角时关闭传承）= +30%。";
+        bar.AddChild(bonus);
+
+        var price = Loadout.RaisePrice(limit);
+        Button raise;
+        if (price <= 0)
+        {
+            raise = LgUi.Btn("上限已满", () => { }, 18, 170, 46);
+            raise.Disabled = true;
+        }
+        else
+        {
+            raise = LgUi.Btn($"提高上限 · {price}", RaiseLimit, 18, 170, 46, primary: data.Embers >= price);
+            raise.Disabled = data.Embers < price;
+            raise.TooltipText = $"花 {price} 余烬，负重上限 {limit} → {limit + 1}（所有角色通用）";
+        }
+
+        raise.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        bar.AddChild(raise);
+    }
+
+    private const float MeterCell = 19;
+
+    /// <summary>负重条：实心 = 已带，空心 = 还能带，暗格 = 还没解锁的上限。</summary>
+    private static void DrawMeter(Control c, int used, int limit)
+    {
+        const float cell = MeterCell;
+        var h = c.Size.Y;
+        for (var i = 0; i < Loadout.MaxLimit; i++)
+        {
+            var rect = new Rect2(i * cell + 2, 3, cell - 5, h - 6);
+            if (i < used)
+            {
+                c.DrawRect(rect, Pal.Gold);
+                c.DrawRect(rect, Pal.GoldBright, false, 1.2f);
+            }
+            else if (i < limit)
+            {
+                c.DrawRect(rect, Pal.A(Pal.Gold, 0.08f));
+                c.DrawRect(rect, Pal.A(Pal.Cream, 0.75f), false, 1.4f);
+            }
+            else
+            {
+                c.DrawRect(rect, Pal.A(Pal.Socket, 0.9f));
+                c.DrawRect(rect, Pal.A(Pal.Faint, 0.6f), false, 1f);
+            }
+        }
+    }
+
+    /// <summary>携带方案里的角色小头像：点一下切换正在搭配的角色。</summary>
+    private static Control LoadoutCharButton(CharacterInfo c)
+    {
+        const float size = 40;
+        var selected = c.Key == _char;
+        var holder = new Control
+        {
+            CustomMinimumSize = new Vector2(size, size),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+            TooltipText = $"{c.Name}：负重 {LegacyStore.UsedLoad(c.Key)}/{LegacyStore.Data.LoadLimit}",
+        };
+        var icon = CharacterIcon(c.Key, size - 6);
+        icon.Position = new Vector2(3, 3);
+        if (!selected) icon.Modulate = new Color(0.62f, 0.62f, 0.66f);
+        holder.AddChild(icon);
+        var ring = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        ring.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        ring.Draw += () =>
+        {
+            var center = ring.Size / 2;
+            ring.DrawArc(center, size / 2 - 1.5f, 0, Mathf.Tau, 48, selected ? Pal.GoldBright : Pal.A(Pal.Bronze, 0.6f), selected ? 3f : 1.5f, true);
+        };
+        holder.AddChild(ring);
+        holder.GuiInput += e =>
+        {
+            if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } || _char == c.Key) return;
+            _char = c.Key;
+            if (_charTab) _selected = Talents.Specialty(c.Key);
+            _message = "";
+            LgUi.Defer(Rebuild);
+        };
+        holder.MouseEntered += () => LgUi.Pop(holder, 1.08f);
+        holder.MouseExited += () => LgUi.Pop(holder, 1f);
+        return holder;
+    }
+
+    private static void RaiseLimit()
+    {
+        var before = LegacyStore.Data.Embers;
+        var ok = LegacyStore.TryRaiseLimit(out var msg);
+        _message = msg;
+        LgUi.Defer(() =>
+        {
+            Rebuild();
+            if (ok) AnimateEmbers(before, LegacyStore.Data.Embers);
+        });
     }
 
     private static Control LevelRow(TalentDef t, int i, int lv)
@@ -891,15 +1157,15 @@ internal static class LegacyPanel
         }
         else if (data.Embers < t.Costs[lv])
         {
-            text = $"余烬不足（还差 {t.Costs[lv] - data.Embers}）";
+            text = $"还差 {t.Costs[lv] - data.Embers} 余烬";
         }
         else
         {
-            text = lv == 0 ? "学  习" : $"升级到 {lv + 1} 级";
+            text = lv == 0 ? "学  习" : $"升到 {lv + 1} 级";
             enabled = true;
         }
 
-        var b = LgUi.Btn(text, () => Buy(t), 30, 0, 76, primary: enabled);
+        var b = LgUi.Btn(text, () => Buy(t), 26, 0, 72, primary: enabled);
         b.Disabled = !enabled;
         return b;
     }
@@ -980,7 +1246,7 @@ internal static class LegacyPanel
         title.HorizontalAlignment = Godot.HorizontalAlignment.Center;
         v.AddChild(title);
         v.AddChild(Centered(LgUi.Divider(420)));
-        var body = LgUi.Para(spent > 0 ? $"已投入的 {spent} 余烬会全部退回，可以重新分配。重置完全免费。" : "现在还没有学任何天赋，不需要重置。", 23, Pal.Cream);
+        var body = LgUi.Para(spent > 0 ? $"已投入的 {spent} 余烬会全部退回，可以重新分配；携带方案会清空，负重上限保留。重置完全免费。" : "现在还没有学任何天赋，不需要重置。", 23, Pal.Cream);
         body.HorizontalAlignment = Godot.HorizontalAlignment.Center;
         v.AddChild(body);
         var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -1016,6 +1282,41 @@ internal static class LegacyPanel
     {
         if (_modal != null && GodotObject.IsInstanceValid(_modal)) _modal.QueueFree();
         _modal = null;
+    }
+
+    // ---------- 更新说明（只弹一次） ----------
+
+    private static void ShowNotice()
+    {
+        var stage = _stage;
+        var text = LegacyStore.Data.Notice;
+        if (stage == null || !GodotObject.IsInstanceValid(stage) || text.Length == 0) return;
+        LegacyStore.Data.Notice = "";
+        LegacyStore.Save();
+        CloseModal();
+        HideTip();
+
+        var modal = new Control { Size = new Vector2(StageW, StageH), MouseFilter = Control.MouseFilterEnum.Stop, ZIndex = 200 };
+        var dim = new ColorRect { Color = new Color(0, 0, 0, 0.6f), Size = new Vector2(StageW, StageH), MouseFilter = Control.MouseFilterEnum.Stop };
+        modal.AddChild(dim);
+        var panel = new PanelContainer { Position = new Vector2(540, 250), Size = new Vector2(840, 0) };
+        panel.AddThemeStyleboxOverride("panel", Skin.Popup(72, 60));
+        if (!Skin.HasTextures) LgUi.Ornament(panel);
+        var v = new VBoxContainer();
+        v.AddThemeConstantOverride("separation", 16);
+        panel.AddChild(v);
+        var title = LgUi.Txt("传承更新", 38, Pal.GoldBright, true, 8);
+        title.HorizontalAlignment = Godot.HorizontalAlignment.Center;
+        v.AddChild(title);
+        v.AddChild(Centered(LgUi.Divider(420)));
+        v.AddChild(LgUi.Para(text, 22, Pal.Cream, 690));
+        var ok = LgUi.Btn("知道了", CloseModal, 24, 220, 70);
+        Skin.Apply(ok, Skin.ButtonKind.Confirm);
+        v.AddChild(Centered(ok));
+        modal.AddChild(panel);
+        stage.AddChild(modal);
+        _modal = modal;
+        LgUi.FadeIn(modal, 0.15);
     }
 
     // ---------- 测试模式 ----------

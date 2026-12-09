@@ -10,7 +10,8 @@ internal enum NodeState
 }
 
 /// <summary>
-/// 传承树上的一个天赋节点：左边圆形底座 + 图标，右边名字、等级小菱形和下一级花费。
+/// 传承树上的一个天赋节点：左边圆形底座 + 图标，右边名字、等级小菱形和下一级花费，
+/// 最下面一行是负重和“已带 / 没带”（带着的节点右上角有个绿色对勾）。
 /// 名字放在右边，节点之间的连线就不会穿过文字。
 /// </summary>
 internal sealed class NodeView
@@ -36,7 +37,7 @@ internal sealed class NodeView
     }
 
     public static NodeView Build(TalentDef t, LegacySaveData data, Func<bool> isSelected, Action<TalentDef> onClick,
-        Action<NodeView> onHover, Action onUnhover)
+        Action<NodeView> onHover, Action onUnhover, bool equipped = false)
     {
         var state = StateOf(t, data.Levels, out var lv, out var reason);
         var canBuyNext = state is NodeState.Ready or NodeState.Learned && reason == null && lv < t.MaxLevel &&
@@ -90,7 +91,7 @@ internal sealed class NodeView
         }
 
         face.Draw += () => DrawSocket(face, t, state, lv, isSelected(), r);
-        badge.Draw += () => DrawBadges(badge, t, state, r);
+        badge.Draw += () => DrawBadges(badge, t, state, r, equipped && lv > 0);
 
         // 右边：名字 + 等级 + 花费
         var info = new VBoxContainer
@@ -141,6 +142,10 @@ internal sealed class NodeView
         }
 
         info.AddChild(sub);
+
+        // 第三行：负重，以及正在搭配的角色有没有带它
+        var loadText = $"负重 {t.Load}" + (lv > 0 ? equipped ? " · 已带" : " · 没带" : "");
+        info.AddChild(LgUi.Txt(loadText, 15, lv > 0 ? equipped ? Pal.Green : Pal.Dim : Pal.Faint, outline: 3));
         root.AddChild(info);
 
         root.MouseEntered += () =>
@@ -230,10 +235,20 @@ internal sealed class NodeView
         }
     }
 
-    /// <summary>右下角的小锁（还不能学）；大号药包左下角加一个“+”。</summary>
-    private static void DrawBadges(Control ci, TalentDef t, NodeState state, float r)
+    /// <summary>右下角的小锁（还不能学）；右上角的绿色对勾（这一局带着）；大号药包左下角加一个“+”。</summary>
+    private static void DrawBadges(Control ci, TalentDef t, NodeState state, float r, bool equipped)
     {
         var c = ci.Size / 2;
+        if (equipped)
+        {
+            var ec = c + new Vector2(r * 0.7f, -r * 0.66f);
+            var er = Math.Max(9f, r * 0.3f);
+            ci.DrawCircle(ec, er, new Color(0.12f, 0.3f, 0.13f));
+            ci.DrawArc(ec, er, 0, Mathf.Tau, 32, Pal.Green, 1.8f, true);
+            var k = er * 0.5f;
+            ci.DrawPolyline(new[] { ec + new Vector2(-k, 0), ec + new Vector2(-k * 0.25f, k * 0.7f), ec + new Vector2(k, -k * 0.6f) }, Pal.Cream, 2.4f, true);
+        }
+
         if (t.Id == Talents.Pouch)
         {
             var pc = c + new Vector2(-r * 0.68f, r * 0.62f);

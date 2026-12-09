@@ -105,7 +105,7 @@ internal static class CharSelectToggle
         var on = LegacyStore.Data.EnabledForNextRun;
         if (panel.FindChild("State", true, false) is Label state)
         {
-            state.Text = on ? "传承效果：开启" : "已关闭 · 本局余烬 +30%";
+            state.Text = on ? "传承：带上携带方案" : "已关闭 · 本局余烬 +30%";
             state.AddThemeColorOverride("font_color", on ? Pal.Cream : Pal.Dim);
         }
 
@@ -114,8 +114,8 @@ internal static class CharSelectToggle
         if (panel.FindChild("Check", true, false) is TextureRect check)
             check.Texture = GameAssets.Icon(on ? Skin.TickedTex : Skin.UntickedTex);
         panel.TooltipText = on
-            ? "开启：开局获得已学天赋的加成。\n关闭后这一局不吃天赋，结算余烬 +30%。\n每日挑战、Blitz、Dread、自定义模式里会自动关闭。\n联机时全队都装了同版本 MOD 才生效。"
-            : "关闭：这一局不吃天赋，结算余烬 +30%。\n再点一次重新开启。";
+            ? "开启：开局带上这个角色携带方案里的天赋（主菜单「传承」里搭配）。\n带得越少，结算余烬越多：每少带 1 点负重 +3%。\n关闭后这一局不带天赋，结算余烬 +30%。\n每日挑战、Blitz、Dread、自定义模式里会自动关闭。\n联机时全队都装了同版本 MOD 才生效。"
+            : "关闭：这一局不带天赋，结算余烬 +30%。\n再点一次重新开启。";
     }
 
     private static void DrawSwitch(Control c, bool on)

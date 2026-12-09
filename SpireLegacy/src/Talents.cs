@@ -49,6 +49,12 @@ internal sealed class TalentDef
     /// <summary>联机时和单人不一样的地方（显示在详情里），比如“联机：自动选”。</summary>
     public string CoopNote { get; init; } = "";
 
+    /// <summary>
+    /// 负重：每局带上这个天赋要占几点。每条分支最弱的两档 1 点、中间两档 3 点、终极 6 点。
+    /// 规则见 Loadout.cs。
+    /// </summary>
+    public int Load { get; init; }
+
     public int MaxLevel => Costs.Length;
 }
 
@@ -71,8 +77,12 @@ internal static class Talents
     /// <summary>已经在实际对局里确认生效的角色专精（其余的标“试验中”）。</summary>
     private static readonly HashSet<string> Verified = new() { "char.Fool.steadybow", "char.Fool.echo", "char.Fool.harmony", "char.Fool.recovered" };
 
-    public static string Slim(string ch) => $"char.{ch}.slim";
     public static string Specialty(string ch) => $"char.{ch}.specialty";
+
+    /// <summary>已删除的「精简」（开局删牌太强）。只在更新旧存档、退还余烬时用到。</summary>
+    public static string LegacySlimId(string ch) => $"char.{ch}.slim";
+
+    public const int LegacySlimCost = 80;
 
     // ---- 数值表（下标 = 等级） ----
     public static readonly int[] ToughHp = { 0, 2, 4, 6 };
@@ -193,31 +203,31 @@ internal static class Talents
             // ===== 体魄（共 1310） =====
             new()
             {
-                Id = Tough, Icon = "atlas:top_bar/top_bar_heart", Glyph = "heart", Name = "坚韧", Branch = Branch.Body, Implemented = true,
+                Id = Tough, Load = 1, Icon = "atlas:top_bar/top_bar_heart", Glyph = "heart", Name = "坚韧", Branch = Branch.Body, Implemented = true,
                 Costs = new[] { 20, 60, 100 },
                 Effects = new[] { "最大生命 +2", "最大生命 +4", "最大生命 +6" },
             },
             new()
             {
-                Id = "body.breather", Implemented = true, Icon = "ui:run_history/rest_site", Glyph = "campfire", Name = "喘息", Branch = Branch.Body,
+                Id = "body.breather", Load = 1, Implemented = true, Icon = "ui:run_history/rest_site", Glyph = "campfire", Name = "喘息", Branch = Branch.Body,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "篝火休息时多回复 5% 最大生命", "篝火休息时多回复 10% 最大生命" },
             },
             new()
             {
-                Id = Medkit, Icon = "ui:game_over_screen/discovery_potion", Glyph = "flask", Name = "应急药囊", Branch = Branch.Body, Implemented = true,
+                Id = Medkit, Load = 3, Icon = "ui:game_over_screen/discovery_potion", Glyph = "flask", Name = "应急药囊", Branch = Branch.Body, Implemented = true,
                 Costs = new[] { 100 },
                 Effects = new[] { "开局自带 1 瓶随机药水" },
             },
             new()
             {
-                Id = Pouch, Icon = "ui:game_over_screen/discovery_potion", Glyph = "flasks", Name = "大号药包", Branch = Branch.Body, Implemented = true,
+                Id = Pouch, Load = 3, Icon = "ui:game_over_screen/discovery_potion", Glyph = "flasks", Name = "大号药包", Branch = Branch.Body, Implemented = true,
                 Costs = new[] { 250 },
                 Effects = new[] { "药水栏 +1" },
             },
             new()
             {
-                Id = "body.undying", Implemented = true, Experimental = true, Icon = "ui:game_over_screen/badge_perfect", Glyph = "revive", Name = "不屈", Branch = Branch.Body, Capstone = true,
+                Id = "body.undying", Load = 6, Implemented = true, Experimental = true, Icon = "ui:game_over_screen/badge_perfect", Glyph = "revive", Name = "不屈", Branch = Branch.Body, Capstone = true,
                 Costs = new[] { 600 },
                 Effects = new[] { "每局 1 次：受到致命伤害时保留 1 点生命，并回复 10% 最大生命" },
             },
@@ -225,31 +235,31 @@ internal static class Talents
             // ===== 财富（共 1210） =====
             new()
             {
-                Id = Stash, Icon = "ui:reward_screen/reward_icon_money", Glyph = "coin", Name = "私房钱", Branch = Branch.Wealth, Implemented = true,
+                Id = Stash, Load = 1, Icon = "ui:reward_screen/reward_icon_money", Glyph = "coin", Name = "私房钱", Branch = Branch.Wealth, Implemented = true,
                 Costs = new[] { 20, 60, 100 },
                 Effects = new[] { "开局金币 +15", "开局金币 +30", "开局金币 +45" },
             },
             new()
             {
-                Id = "wealth.regular", Implemented = true, Icon = "ui:run_history/shop", Glyph = "tag", Name = "熟客", Branch = Branch.Wealth,
+                Id = "wealth.regular", Load = 1, Implemented = true, Icon = "ui:run_history/shop", Glyph = "tag", Name = "熟客", Branch = Branch.Wealth,
                 Costs = new[] { 80, 150 },
                 Effects = new[] { "商店价格 -5%", "商店价格 -10%" },
             },
             new()
             {
-                Id = "wealth.declutter", Implemented = true, Icon = "ui:reward_screen/reward_icon_card_removal", Glyph = "cardx", Name = "断舍离", Branch = Branch.Wealth,
+                Id = "wealth.declutter", Load = 3, Implemented = true, Icon = "ui:reward_screen/reward_icon_card_removal", Glyph = "cardx", Name = "断舍离", Branch = Branch.Wealth,
                 Costs = new[] { 120 },
                 Effects = new[] { "商店删牌价格 -25%" },
             },
             new()
             {
-                Id = "wealth.spoils", Implemented = true, Icon = "ui:run_history/elite", Glyph = "coins", Name = "战利品", Branch = Branch.Wealth,
+                Id = "wealth.spoils", Load = 3, Implemented = true, Icon = "ui:run_history/elite", Glyph = "coins", Name = "战利品", Branch = Branch.Wealth,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "击败精英多得 10 金币", "击败精英多得 20 金币" },
             },
             new()
             {
-                Id = "wealth.patron", CoopNote = "联机：自动选", Implemented = true, Icon = "ui:run_history/treasure", Glyph = "gift", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
+                Id = "wealth.patron", Load = 6, CoopNote = "联机：自动选", Implemented = true, Icon = "ui:run_history/treasure", Glyph = "gift", Name = "老主顾的赠品", Branch = Branch.Wealth, Capstone = true,
                 Costs = new[] { 500 },
                 Effects = new[] { "每局第一次进商店，可免费拿 1 张非稀有卡" },
             },
@@ -257,37 +267,37 @@ internal static class Talents
             // ===== 智识（共 1260） =====
             new()
             {
-                Id = "mind.rethink", CoopNote = "联机：暂不生效", Implemented = true, Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
+                Id = "mind.rethink", Load = 1, CoopNote = "联机：暂不生效", Implemented = true, Icon = "ui:reward_screen/reward_icon_card", Glyph = "cycle", Name = "再想想", Branch = Branch.Mind,
                 Costs = new[] { 80, 200 },
                 Effects = new[] { "每幕可刷新卡牌奖励 1 次", "每幕可刷新卡牌奖励 2 次" },
             },
             new()
             {
-                Id = "mind.keeneye", Implemented = true, Icon = "ui:reward_screen/reward_icon_rare", Glyph = "eye", Name = "慧眼", Branch = Branch.Mind,
+                Id = "mind.keeneye", Load = 1, Implemented = true, Icon = "ui:reward_screen/reward_icon_rare", Glyph = "eye", Name = "慧眼", Branch = Branch.Mind,
                 Costs = new[] { 100 },
                 Effects = new[] { "Boss 战后的卡牌奖励多 1 个选项" },
             },
             new()
             {
-                Id = Review, CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_card_upgrade", Glyph = "book", Name = "温故", Branch = Branch.Mind, Implemented = true,
+                Id = Review, Load = 3, CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_card_upgrade", Glyph = "book", Name = "温故", Branch = Branch.Mind, Implemented = true,
                 Costs = new[] { 60, 120 },
                 Effects = new[] { "开局自选 1 张初始牌升级", "开局自选 2 张初始牌升级" },
             },
             new()
             {
-                Id = "mind.tradeoff", CoopNote = "联机：暂不生效", Implemented = true, Icon = "ui:game_over_screen/score_gold", Glyph = "scale", Name = "取舍", Branch = Branch.Mind,
+                Id = "mind.tradeoff", Load = 3, CoopNote = "联机：暂不生效", Implemented = true, Icon = "ui:game_over_screen/score_gold", Glyph = "scale", Name = "取舍", Branch = Branch.Mind,
                 Costs = new[] { 100 },
                 Effects = new[] { "跳过卡牌奖励时获得 15 金币" },
             },
             new()
             {
-                Id = Heirloom, CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_shared_relic", Glyph = "gem", Name = "传家之宝", Branch = Branch.Mind, Capstone = true, Implemented = true,
+                Id = Heirloom, Load = 6, CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_shared_relic", Glyph = "gem", Name = "传家之宝", Branch = Branch.Mind, Capstone = true, Implemented = true,
                 Costs = new[] { 600 },
                 Effects = new[] { "开局从 3 个随机普通遗物中选 1 个" },
             },
         };
 
-        // ===== 角色专精（每个角色 780） =====
+        // ===== 角色专精（每个角色 700；0.4.0 删掉了开局删牌的「精简」） =====
         AddCharacter(list, "Fool",
             ("steadybow", "稳弓", 120, "每场战斗开始时瞄准 +2（初始遗物的 6 层变成 8 层）", "箭矢", true, "bow", "power:AimPower"),
             ("echo", "余音", 160, "每场战斗第一次打出旋律牌时，抽 1 张牌", "旋律", true, "note", "power:EncorePower"),
@@ -337,12 +347,7 @@ internal static class Talents
     {
         list.Add(new TalentDef
         {
-            Id = Slim(ch), CoopNote = "联机：自动选", Icon = "ui:reward_screen/reward_icon_card_removal", Glyph = "cardminus", Name = "精简", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
-            Costs = new[] { 80 }, Effects = new[] { "开局从牌组移除 1 张基础打击或防御" }, Style = "通用",
-        });
-        list.Add(new TalentDef
-        {
-            Id = Specialty(ch), CoopNote = "联机：自动选", Icon = "ui:game_over_screen/discovery_card", Glyph = "cardstar", Name = "专长", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
+            Id = Specialty(ch), Load = 1, CoopNote = "联机：自动选", Icon = "ui:game_over_screen/discovery_card", Glyph = "cardstar", Name = "专长", Branch = Branch.Character, CharacterKey = ch, Implemented = true,
             Costs = new[] { 120 }, Effects = new[] { $"开局从 3 张{CharacterName(ch)}普通牌中选 1 张加入牌组" },
             Style = "通用",
         });
@@ -351,7 +356,7 @@ internal static class Talents
         {
             list.Add(new TalentDef
             {
-                Id = $"char.{ch}.{s.id}", Name = s.name, Branch = Branch.Character, CharacterKey = ch,
+                Id = $"char.{ch}.{s.id}", Load = 3, Name = s.name, Branch = Branch.Character, CharacterKey = ch,
                 Implemented = s.implemented, Experimental = !Verified.Contains($"char.{ch}.{s.id}"), Costs = new[] { s.cost }, Effects = new[] { s.effect }, Style = s.style,
                 Glyph = s.glyph, Icon = s.icon,
             });
@@ -361,7 +366,7 @@ internal static class Talents
         {
             list.Add(new TalentDef
             {
-                Id = $"char.{ch}.{c.id}", Name = c.name, Branch = Branch.Character, CharacterKey = ch,
+                Id = $"char.{ch}.{c.id}", Load = 6, Name = c.name, Branch = Branch.Character, CharacterKey = ch,
                 Implemented = c.implemented, Experimental = !Verified.Contains($"char.{ch}.{c.id}"), Capstone = true, ExclusiveGroup = $"char.{ch}.capstone",
                 Costs = new[] { c.cost }, Effects = new[] { c.effect }, Style = c.style, Glyph = c.glyph, Icon = c.icon,
             });

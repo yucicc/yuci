@@ -8,7 +8,10 @@ namespace SpireLegacy;
 /// <summary>传承存档的全部内容（单独存一个文件，不碰游戏原版存档）。</summary>
 public sealed class LegacySaveData
 {
-    public int Version { get; set; } = 1;
+    /// <summary>存档格式版本。2 = 0.4.0 起的负重版本（旧存档读进来时会自动更新）。</summary>
+    public const int CurrentVersion = 2;
+
+    public int Version { get; set; } = CurrentVersion;
     public int Embers { get; set; }
     public int TotalEarned { get; set; }
     public Dictionary<string, int> Levels { get; set; } = new();
@@ -17,6 +20,15 @@ public sealed class LegacySaveData
     public List<ActiveRunRecord> ActiveRuns { get; set; } = new();
     public List<SettlementRecord> History { get; set; } = new();
     public List<string> SettledKeys { get; set; } = new();
+
+    /// <summary>每个角色的携带方案：这一局带哪些天赋（键 = 角色编号）。</summary>
+    public Dictionary<string, List<string>> Loadouts { get; set; } = new();
+
+    /// <summary>负重上限（4 起，用余烬提高，最高 10）。</summary>
+    public int LoadLimit { get; set; } = Loadout.StartLimit;
+
+    /// <summary>下次打开传承界面时要告诉玩家的话（比如更新带来的变化），看过就清空。</summary>
+    public string Notice { get; set; } = "";
 }
 
 /// <summary>正在进行的一局：开局时记下当时的天赋等级，这局就一直按这份来。</summary>
@@ -109,6 +121,13 @@ public sealed class SettlementRecord
     public int Bosses { get; set; }
     public int ActsCleared { get; set; }
     public bool FirstWin { get; set; }
+
+    /// <summary>这局带了多少负重（关闭传承时为 0）。</summary>
+    public int LoadUsed { get; set; }
+
+    /// <summary>轻装奖励（0.09 = +9%）。</summary>
+    public double LightBonus { get; set; }
+
     public int BaseTotal { get; set; }
     public double Multiplier { get; set; }
     public int Total { get; set; }
@@ -204,6 +223,8 @@ internal static class LegacyStore
         Data.ActiveRuns ??= new List<ActiveRunRecord>();
         Data.History ??= new List<SettlementRecord>();
         Data.SettledKeys ??= new List<string>();
+        Data.Loadouts ??= new Dictionary<string, List<string>>();
+        Data.Notice ??= "";
         if (Data.Embers < 0) Data.Embers = 0;
 
         foreach (var key in Data.Levels.Keys.ToList())
@@ -220,6 +241,49 @@ internal static class LegacyStore
             r.Levels ??= new Dictionary<string, int>();
             r.Steps ??= new List<StartStep>();
         }
+
+        var migrated = Data.Version < LegacySaveData.CurrentVersion && MigrateToLoadouts();
+        Data.LoadLimit = Loadout.ClampLimit(Data.LoadLimit);
+        foreach (var c in Talents.Characters)
+        {
+            Data.Loadouts.TryGetValue(c.Key, out var list);
+            Data.Loadouts[c.Key] = Loadout.Clean(list, Data.Levels, Data.LoadLimit, c.Key);
+        }
+
+        if (migrated) Save();
+    }
+
+    /// <summary>
+    /// 旧存档（0.3.x）更新到负重版本：退还已删除的「精简」，
+    /// 再按学过的天赋给每个角色自动搭配一套（上限 4），打开界面时告诉玩家。
+    /// </summary>
+    private static bool MigrateToLoadouts()
+    {
+        var refund = 0;
+        foreach (var c in Talents.Characters)
+        {
+            var id = Talents.LegacySlimId(c.Key);
+            if (Data.Levels.TryGetValue(id, out var lv) && lv > 0) refund += Talents.LegacySlimCost;
+            Data.Levels.Remove(id);
+        }
+
+        Data.Embers += refund;
+        Data.LoadLimit = Loadout.StartLimit;
+        Data.Loadouts = new Dictionary<string, List<string>>();
+        foreach (var c in Talents.Characters)
+            Data.Loadouts[c.Key] = Loadout.AutoFill(Data.Levels, c.Key, Data.LoadLimit);
+
+        var learned = Data.Levels.Keys.Count(k => Talents.Get(k) != null);
+        if (learned > 0 || refund > 0)
+        {
+            Data.Notice = "传承更新：现在每局按「负重」带天赋。天赋占 1 / 3 / 6 点，终极每局只能带 1 个；" +
+                          $"上限从 {Loadout.StartLimit} 点开始，可以用余烬提高到 {Loadout.MaxLimit}。已经按你学过的天赋自动搭配好，点天赋可以「带上 / 卸下」。" +
+                          (refund > 0 ? $"「精简」已删除，退回 {refund} 余烬。" : "");
+        }
+
+        ModEntry.Log.Info($"Updated legacy save to loadouts: {learned} talents learned, refunded {refund} for the removed 精简, limit {Data.LoadLimit}");
+        Data.Version = LegacySaveData.CurrentVersion;
+        return true;
     }
 
     public static int Level(string id) => Talents.LevelIn(Data.Levels, id);
@@ -249,11 +313,129 @@ internal static class LegacyStore
 
         Data.Embers -= cost;
         Data.Levels[t.Id] = lv + 1;
+        var equipped = lv == 0 ? AutoEquipNew(t) : "";
         Save();
-        message = t.MaxLevel > 1
+        message = lv > 0
             ? $"「{t.Name}」升到 {lv + 1} 级：{t.Effects[lv]}（下一局开始生效）"
-            : $"学会「{t.Name}」：{t.Effects[0]}（下一局开始生效）";
-        ModEntry.Log.Info($"Bought {t.Id} -> {lv + 1} for {cost}");
+            : $"学会「{t.Name}」：{t.Effects[0]}。{equipped}";
+        ModEntry.Log.Info($"Bought {t.Id} -> {lv + 1} for {cost}{(equipped.Length > 0 ? " (" + equipped + ")" : "")}");
+        return true;
+    }
+
+    /// <summary>刚学会的天赋：负重放得下的搭配里自动带上（通用天赋给每个角色都试一次）。</summary>
+    private static string AutoEquipNew(TalentDef t)
+    {
+        var chars = Talents.Characters.Select(c => c.Key).Where(k => Loadout.Belongs(t, k)).ToList();
+        var put = 0;
+        foreach (var ch in chars)
+        {
+            var list = LoadoutOf(ch);
+            if (Loadout.CannotEquip(t, Data.Levels, list, Data.LoadLimit, ch) != null) continue;
+            list.Add(t.Id);
+            put++;
+        }
+
+        if (put == 0) return "负重已满，没有自动带上，可以先卸下别的再带";
+        if (put == chars.Count) return chars.Count == 1 ? "已自动带上，下一局生效" : "所有角色都已自动带上，下一局生效";
+        return $"已给 {put} 个角色自动带上（其余角色负重已满）";
+    }
+
+    // ---------- 负重 / 携带方案 ----------
+
+    /// <summary>
+    /// 某个角色的携带方案（返回的列表可以直接改，改完记得 Save）。
+    /// 不是游戏自带 6 个角色的（MOD 角色）：没有自己的方案，按学过的通用天赋自动搭配。
+    /// </summary>
+    public static List<string> LoadoutOf(string character)
+    {
+        var info = Talents.Character(character);
+        if (info == null) return Loadout.AutoFill(Data.Levels, character, Data.LoadLimit, generalOnly: true);
+        if (!Data.Loadouts.TryGetValue(info.Key, out var list) || list == null)
+            Data.Loadouts[info.Key] = list = new List<string>();
+        return list;
+    }
+
+    /// <summary>这个角色下一局实际会带的天赋和等级。</summary>
+    public static Dictionary<string, int> EquippedLevels(string character) => Loadout.EquippedLevels(Data.Levels, LoadoutOf(character));
+
+    /// <summary>每个角色下一局会带的天赋（联机时发给队友；"*" 是 MOD 角色用的）。</summary>
+    public static Dictionary<string, Dictionary<string, int>> AllEquippedLevels()
+    {
+        var result = new Dictionary<string, Dictionary<string, int>>();
+        foreach (var c in Talents.Characters) result[c.Key] = EquippedLevels(c.Key);
+        result[Loadout.OtherCharacters] = EquippedLevels(Loadout.OtherCharacters);
+        return result;
+    }
+
+    public static int UsedLoad(string character) => Loadout.LoadOf(LoadoutOf(character));
+
+    public static bool IsEquipped(string character, string id) => LoadoutOf(character).Contains(id);
+
+    /// <summary>把天赋放进某个角色的携带方案（终极天赋会顶掉已经带着的另一个终极）。</summary>
+    public static bool TryEquip(TalentDef t, string character, out string message)
+    {
+        var list = LoadoutOf(character);
+        if (Talents.Character(character) == null || list.Contains(t.Id))
+        {
+            message = "";
+            return false;
+        }
+
+        var reason = Loadout.CannotEquip(t, Data.Levels, list, Data.LoadLimit, character, replaceCapstone: true);
+        if (reason != null)
+        {
+            message = $"带不上「{t.Name}」：{reason}";
+            return false;
+        }
+
+        var replaced = t.Capstone ? Loadout.CapstoneIn(list) : null;
+        if (replaced != null) list.Remove(replaced.Id);
+        list.Add(t.Id);
+        Save();
+        var name = Talents.CharacterName(character);
+        message = replaced != null
+            ? $"{name}下一局带「{t.Name}」，换下了「{replaced.Name}」。"
+            : $"{name}下一局带上「{t.Name}」。";
+        ModEntry.Log.Info($"Loadout {character}: +{t.Id}{(replaced != null ? " -" + replaced.Id : "")} ({Loadout.LoadOf(list)}/{Data.LoadLimit})");
+        return true;
+    }
+
+    public static bool Unequip(TalentDef t, string character, out string message)
+    {
+        var list = LoadoutOf(character);
+        if (Talents.Character(character) == null || !list.Remove(t.Id))
+        {
+            message = "";
+            return false;
+        }
+
+        Save();
+        message = $"{Talents.CharacterName(character)}下一局不带「{t.Name}」。";
+        ModEntry.Log.Info($"Loadout {character}: -{t.Id} ({Loadout.LoadOf(list)}/{Data.LoadLimit})");
+        return true;
+    }
+
+    /// <summary>花余烬把负重上限提高 1 点。</summary>
+    public static bool TryRaiseLimit(out string message)
+    {
+        var price = Loadout.RaisePrice(Data.LoadLimit);
+        if (price <= 0)
+        {
+            message = $"负重上限已经是最高的 {Loadout.MaxLimit} 点";
+            return false;
+        }
+
+        if (Data.Embers < price)
+        {
+            message = $"余烬不够：提高负重上限需要 {price}，你有 {Data.Embers}";
+            return false;
+        }
+
+        Data.Embers -= price;
+        Data.LoadLimit = Loadout.ClampLimit(Data.LoadLimit + 1);
+        Save();
+        message = $"负重上限提高到 {Data.LoadLimit} 点，可以多带天赋了。";
+        ModEntry.Log.Info($"Raised load limit to {Data.LoadLimit} for {price}");
         return true;
     }
 
@@ -262,6 +444,7 @@ internal static class LegacyStore
     {
         var refund = Talents.SpentOn(Data.Levels);
         foreach (var t in Talents.All) Data.Levels.Remove(t.Id);
+        foreach (var key in Data.Loadouts.Keys.ToList()) Data.Loadouts[key] = new List<string>();
         Data.Embers += refund;
         Save();
         ModEntry.Log.Info($"Reset all talents, refunded {refund}");

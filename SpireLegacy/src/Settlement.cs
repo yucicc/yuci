@@ -70,7 +70,10 @@ internal static class Settlement
 
         r.FirstWin = victory && character.Length > 0 && !data.CharactersWon.Contains(character);
         r.BaseTotal = EmberMath.Base(r.Floors, r.Elites, r.Bosses, r.ActsCleared, victory, r.FirstWin);
-        var mult = EmberMath.Multiplier(r.Ascension, r.TalentsOn, abandoned);
+        // 轻装奖励：这局带的负重越少，余烬越多（关闭传承 = 什么都没带）
+        r.LoadUsed = r.TalentsOn && rec != null ? Loadout.LoadOf(rec.Levels.Keys) : 0;
+        r.LightBonus = Math.Round(EmberMath.LightBonus(r.LoadUsed), 3);
+        var mult = EmberMath.Multiplier(r.Ascension, r.LoadUsed, abandoned);
         r.Multiplier = Math.Round(mult, 3);
         r.Total = EmberMath.Total(r.BaseTotal, mult);
 
@@ -86,7 +89,7 @@ internal static class Settlement
 
         ModEntry.Log.Info(
             $"Settled run {key}: victory={victory}, abandoned={abandoned}, floors={r.Floors}, elites={r.Elites}, " +
-            $"bosses={r.Bosses}, acts={r.ActsCleared}, asc={r.Ascension}, talents={(r.TalentsOn ? "on" : "off")}, " +
+            $"bosses={r.Bosses}, acts={r.ActsCleared}, asc={r.Ascension}, talents={(r.TalentsOn ? "on" : "off")}, load={r.LoadUsed}, " +
             $"base={r.BaseTotal}, x{r.Multiplier} => +{r.Total} (balance {data.Embers})");
 
         LgUi.Delay(1.2, () => SettlementPopup.Show(r));

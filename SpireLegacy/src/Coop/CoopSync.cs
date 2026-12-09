@@ -20,8 +20,14 @@ internal static class CoopSync
     private static readonly object Mark = new();
     private static readonly ConditionalWeakTable<object, object> Registered = new();
 
-    /// <summary>收到的队友天赋：玩家编号 → 天赋。</summary>
+    /// <summary>收到的队友信息：玩家编号 → MOD 版本、开关（天赋放在 PeerLoadouts）。</summary>
     private static readonly Dictionary<string, CoopEntry> Peers = new();
+
+    /// <summary>收到的队友携带方案：玩家编号 → 角色 → 天赋。开局时按队友实际玩的角色挑。</summary>
+    private static readonly Dictionary<string, Dictionary<string, Dictionary<string, int>>> PeerLoadouts = new();
+
+    /// <summary>收到的原文（用来判断队友的天赋有没有变）。</summary>
+    private static readonly Dictionary<string, string> PeerPayloads = new();
 
     /// <summary>房主发来的全队名单：这一局的种子 → 名单。</summary>
     private static readonly Dictionary<string, List<CoopEntry>> HostRosters = new();
@@ -222,10 +228,10 @@ internal static class CoopSync
             Kind = kind,
             ModVersion = ModEntry.Version,
             Enabled = data.EnabledForNextRun ? 1 : 0,
-            Payload = CoopCodec.EncodeLevels(data.Levels),
+            Payload = CoopCodec.EncodeLoadouts(LegacyStore.AllEquippedLevels()),
         };
         if (Send(message) && !quiet)
-            ModEntry.Log.Info($"Coop: announced my talents (kind {kind}, enabled={data.EnabledForNextRun}, {message.Payload.Split(';').Length} talents)");
+            ModEntry.Log.Info($"Coop: announced my loadouts (kind {kind}, enabled={data.EnabledForNextRun}): {message.Payload}");
     }
 
     // 游戏收到我们的消息时调用（参数：消息、发送者编号）
@@ -248,14 +254,16 @@ internal static class CoopSync
                     NetId = sender,
                     ModVersion = m.ModVersion,
                     Enabled = m.Enabled == 1,
-                    Levels = CoopCodec.DecodeLevels(m.Payload),
                 };
                 var isNew = !Peers.TryGetValue(sender, out var old);
                 var changed = isNew || old!.ModVersion != entry.ModVersion || old.Enabled != entry.Enabled ||
-                              CoopCodec.EncodeLevels(old.Levels) != CoopCodec.EncodeLevels(entry.Levels);
+                              !PeerPayloads.TryGetValue(sender, out var oldPayload) || oldPayload != m.Payload;
                 Peers[sender] = entry;
+                PeerPayloads[sender] = m.Payload;
+                // 旧版本（0.3.x）发的是另一种格式，解出来是空的；版本不一样本来也不会生效
+                PeerLoadouts[sender] = CoopCodec.DecodeLoadouts(m.Payload);
                 if (changed)
-                    ModEntry.Log.Info($"Coop: player {sender} has SpireLegacy {entry.ModVersion}, enabled={entry.Enabled}, talents=[{m.Payload}]");
+                    ModEntry.Log.Info($"Coop: player {sender} has SpireLegacy {entry.ModVersion}, enabled={entry.Enabled}, loadouts=[{m.Payload}]");
                 if (m.Kind == 1 && isNew) Announce(2);
                 break;
             }
@@ -278,13 +286,17 @@ internal static class CoopSync
     // 开局名单
     // ======================================================================
 
-    /// <summary>开局时列出全队名单：自己的用本机的天赋，队友的用收到的。</summary>
+    /// <summary>
+    /// 开局时列出全队名单：自己的用本机的携带方案，队友的用收到的；
+    /// 都按这一局每个人实际玩的角色挑出那一套。
+    /// </summary>
     public static List<CoopEntry> BuildRoster(RunState state, Player? local)
     {
         var list = new List<CoopEntry>();
         foreach (var p in state.Players)
         {
             var id = Who.NetIdOf(p);
+            var character = RunFlow.CharacterKeyOf(p.Character);
             if (ReferenceEquals(p, local))
             {
                 list.Add(new CoopEntry
@@ -292,12 +304,19 @@ internal static class CoopSync
                     NetId = id,
                     ModVersion = ModEntry.Version,
                     Enabled = LegacyStore.Data.EnabledForNextRun,
-                    Levels = new Dictionary<string, int>(LegacyStore.Data.Levels.Where(kv => kv.Value > 0)),
+                    Levels = LegacyStore.EquippedLevels(character),
                 });
             }
             else if (Peers.TryGetValue(id, out var e))
             {
-                list.Add(new CoopEntry { NetId = e.NetId, ModVersion = e.ModVersion, Enabled = e.Enabled, Levels = new Dictionary<string, int>(e.Levels) });
+                PeerLoadouts.TryGetValue(id, out var loadouts);
+                list.Add(new CoopEntry
+                {
+                    NetId = e.NetId,
+                    ModVersion = e.ModVersion,
+                    Enabled = e.Enabled,
+                    Levels = CoopCodec.PickLoadout(loadouts ?? new Dictionary<string, Dictionary<string, int>>(), character),
+                });
             }
         }
 

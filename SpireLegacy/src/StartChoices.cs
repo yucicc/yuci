@@ -3,8 +3,8 @@ using System.Reflection;
 namespace SpireLegacy;
 
 /// <summary>
-/// 需要玩家动手的开局奖励：应急药囊、传家之宝、专长、精简、温故。
-/// 都使用游戏自带的选择界面。
+/// 需要玩家动手的开局奖励：应急药囊、传家之宝、专长、温故。
+/// 都使用游戏自带的选择界面。（「精简」0.4.0 删掉了；更新前开的局如果还没领，照常能领。）
 /// </summary>
 internal static class StartChoices
 {
@@ -319,15 +319,6 @@ internal static class StartChoices
         return pool.Count == 0 ? null : pool[rng.Next(pool.Count)];
     }
 
-    /// <summary>精简：优先移除一张基础打击，没有就移除基础防御。</summary>
-    internal static CardModel? AutoRemoveTarget(Player player)
-    {
-        var basics = player.Deck.Cards.Where(c => Compat.RarityOf(c) == "Basic").ToList();
-        return basics.FirstOrDefault(c => Compat.IdOf(c).ToUpperInvariant().Contains("STRIKE"))
-               ?? basics.FirstOrDefault(c => Compat.IdOf(c).ToUpperInvariant().Contains("DEFEND"))
-               ?? basics.FirstOrDefault();
-    }
-
     /// <summary>温故：在能升级的初始牌里随机挑几张。</summary>
     internal static List<CardModel> AutoUpgradeTargets(Player player, int count, System.Random rng)
     {
@@ -353,7 +344,7 @@ internal static class StartChoices
         }
     }
 
-    // ---------- 精简：移除 1 张基础打击或防御 ----------
+    // ---------- 精简（已删除的天赋）：更新前开的局里还没领的，照常移除 1 张基础打击或防御 ----------
 
     private static async Task RemoveBasic(StartStep step, Player player)
     {
