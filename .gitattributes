@@ -1,0 +1,3 @@
+# Windows 脚本保持原样（CRLF 换行、带 BOM），不要让 git 改动
+*.bat -text
+*.ps1 -text

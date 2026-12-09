@@ -1,0 +1,5 @@
+# 编译产物（不提交）
+bin/
+obj/
+*.user
+build.log
